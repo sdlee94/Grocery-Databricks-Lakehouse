@@ -1,0 +1,58 @@
+# Unity Catalog namespace: one catalog per target, bronze/silver/gold schemas,
+# and the landing volume for raw source files.
+# Grant model (design doc section 7): data_engineers own everything; analyst
+# groups can only browse the catalog and read gold.
+
+resources:
+  catalogs:
+    grocery:
+      name: ${var.catalog}
+      comment: Grocery inventory lakehouse (${bundle.target})
+      grants:
+        - principal: data_engineers
+          privileges: [ALL_PRIVILEGES]
+        - principal: store_managers
+          privileges: [USE_CATALOG]
+        - principal: merchants
+          privileges: [USE_CATALOG]
+        - principal: replenishment_analysts
+          privileges: [USE_CATALOG]
+        - principal: finance
+          privileges: [USE_CATALOG]
+      lifecycle:
+        prevent_destroy: true
+
+  schemas:
+    bronze:
+      name: bronze
+      catalog_name: ${resources.catalogs.grocery.name}
+      comment: Raw copies of source files, append-only, with source_file and load_ts
+
+    silver:
+      name: silver
+      catalog_name: ${resources.catalogs.grocery.name}
+      comment: Typed, deduplicated, conformed data
+
+    gold:
+      name: gold
+      catalog_name: ${resources.catalogs.grocery.name}
+      comment: Daily inventory, stock alerts and star-schema dimensions
+      grants:
+        - principal: store_managers
+          privileges: [USE_SCHEMA, SELECT]
+        - principal: merchants
+          privileges: [USE_SCHEMA, SELECT]
+        - principal: replenishment_analysts
+          privileges: [USE_SCHEMA, SELECT]
+        - principal: finance
+          privileges: [USE_SCHEMA, SELECT]
+
+  volumes:
+    landing:
+      name: landing
+      catalog_name: ${resources.catalogs.grocery.name}
+      schema_name: ${resources.schemas.bronze.name}
+      volume_type: MANAGED
+      comment: Raw source files, one folder per source (/pos/, /shipments/, ...)
+      lifecycle:
+        prevent_destroy: true

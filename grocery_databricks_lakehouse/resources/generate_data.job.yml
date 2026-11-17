@@ -1,0 +1,39 @@
+# Writes synthetic source files into the landing volume (day-1 plan step 3).
+# Backfill (default): next_days=0 generates `days` days from the simulation start.
+# Incremental batch:  databricks bundle run generate_data --params next_days=1
+#                     generates the day after the latest landed POS file.
+# Existing files are never rewritten.
+
+resources:
+  jobs:
+    generate_data:
+      name: generate_data
+
+      parameters:
+        - name: days
+          default: "14"
+        - name: next_days
+          default: "0"
+
+      tasks:
+        - task_key: generate
+          environment_key: default
+          python_wheel_task:
+            package_name: grocery_databricks_lakehouse
+            entry_point: generate
+            parameters:
+              - --output-dir
+              - /Volumes/${var.catalog}/${resources.volumes.landing.schema_name}/${resources.volumes.landing.name}
+              - --days
+              - "{{job.parameters.days}}"
+              - --next-days
+              - "{{job.parameters.next_days}}"
+              - --seed
+              - "42"
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ../dist/*.whl

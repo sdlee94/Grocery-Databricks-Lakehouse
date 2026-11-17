@@ -1,0 +1,52 @@
+# CI/CD for the Databricks bundle.
+#   Pull requests: unit tests + bundle validate.
+#   Push to main:  the same checks, then deploy to the dev target.
+# Only runs when the bundle or this workflow changes; docs-only changes skip it.
+# If this job is ever made a required status check, replace the path filters with a
+# change-detection job, or docs-only PRs will wait forever for the check.
+# Auth: DATABRICKS_HOST and DATABRICKS_TOKEN (a PAT) are secrets on the `dev` GitHub environment.
+
+name: bundle
+
+on:
+  pull_request:
+    paths:
+      - "grocery_databricks_lakehouse/**"
+      - ".github/workflows/bundle.yml"
+  push:
+    branches: [main]
+    paths:
+      - "grocery_databricks_lakehouse/**"
+      - ".github/workflows/bundle.yml"
+
+concurrency:
+  group: bundle-dev
+  cancel-in-progress: false # never cancel a deploy halfway through
+
+jobs:
+  test-and-deploy:
+    runs-on: ubuntu-latest
+    environment: dev
+    defaults:
+      run:
+        working-directory: grocery_databricks_lakehouse
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: databricks/setup-cli@v1.26.0 # same CLI version as local
+
+      - name: Install dependencies
+        run: uv sync --locked --dev
+
+      - name: Unit tests
+        run: uv run pytest
+
+      - name: Validate bundle
+        run: databricks bundle validate -t dev
+
+      - name: Deploy to dev
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: databricks bundle deploy -t dev
