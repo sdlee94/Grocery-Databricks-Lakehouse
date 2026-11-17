@@ -1,0 +1,20 @@
+# One declarative pipeline for bronze -> silver -> gold. Day 1 has bronze only.
+# Unqualified table names land in the default schema (bronze); later layers will
+# use silver.<table> / gold.<table>.
+
+resources:
+  pipelines:
+    grocery_etl:
+      name: grocery_etl
+      catalog: ${resources.catalogs.grocery.name}
+      schema: ${resources.schemas.bronze.name}
+      serverless: true
+      root_path: ../src/grocery_etl
+
+      configuration:
+        # Read in SQL as ${landing_path}
+        landing_path: /Volumes/${var.catalog}/${resources.volumes.landing.schema_name}/${resources.volumes.landing.name}
+
+      libraries:
+        - glob:
+            include: ../src/grocery_etl/transformations/**

@@ -1,0 +1,20 @@
+# Refreshes the grocery_etl pipeline when new POS files land.
+# Auto Loader in the pipeline only reads files it hasn't seen, so each run loads just the new batch.
+
+resources:
+  jobs:
+    grocery_etl_on_pos_arrival:
+      name: grocery_etl_on_pos_arrival
+
+      trigger:
+        file_arrival:
+          url: /Volumes/${var.catalog}/${resources.volumes.landing.schema_name}/${resources.volumes.landing.name}/pos/
+          # The generator lands a day's 25 files over about a minute: wait for the batch to finish.
+          wait_after_last_change_seconds: 120
+        # Set explicitly so the dev target's trigger_pause_status preset doesn't pause it.
+        pause_status: UNPAUSED
+
+      tasks:
+        - task_key: refresh_pipeline
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.grocery_etl.id}
