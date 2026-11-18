@@ -11,11 +11,13 @@ import pyarrow.parquet as pq
 import pytest
 
 from generator import data, main
+from generator.simulation import FIRST_OCCURRENCE, UNKNOWN_SKU, Simulation
 
-# Small slice so tests run fast; 10 days covers every seeded anomaly offset.
-SLICE = ["--stores", "5", "--skus", "30", "--seed", "7"]
+# Small slice so tests run fast; the default 14-day backfill holds the first occurrence of every anomaly.
+STORES, SKUS, SEED = 5, 30, 7
+SLICE = ["--stores", str(STORES), "--skus", str(SKUS), "--seed", str(SEED)]
 START = date(2026, 11, 1)
-DAYS = 10
+DAYS = 14
 
 
 def generate(out: Path, *args: str) -> None:
@@ -23,16 +25,27 @@ def generate(out: Path, *args: str) -> None:
     main.main()
 
 
+def simulated_anomalies(days: int) -> list[dict]:
+    sim = Simulation(data.build_stores(STORES, SEED), data.build_products(SKUS, SEED), START, SEED)
+    for _ in sim.run(START + timedelta(days=days - 1)):
+        pass
+    return sim.anomalies
+
+
 def read_tree(root: Path) -> dict[str, bytes]:
     return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
 
 
-def pos_rows(root: Path) -> list[dict]:
+def read_csvs(root: Path, folder: str) -> list[dict]:
     rows = []
-    for path in sorted((root / "pos").glob("pos_*.csv")):
+    for path in sorted((root / folder).glob("*.csv")):
         with path.open(newline="") as f:
             rows += [{**r, "file": path.name} for r in csv.DictReader(f)]
     return rows
+
+
+def product_skus(root: Path) -> set[str]:
+    return set(pq.read_table(root / "products").column("sku").to_pylist())
 
 
 @pytest.fixture()
@@ -41,25 +54,122 @@ def backfill(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def test_pos_skus_exist_in_product_master_except_seeded_unknown(backfill):
-    product_skus = set(pq.read_table(backfill / "products" / "products.parquet").column("sku").to_pylist())
-    unknown = {r["sku"] for r in pos_rows(backfill)} - product_skus
-    assert unknown == {data.UNKNOWN_SKU}
+def test_every_source_lands(backfill):
+    for folder in ["pos", "shipments", "deliveries", "write_offs", "cycle_counts", "products", "stores"]:
+        assert list((backfill / folder).iterdir()), folder
 
 
-def test_each_seeded_anomaly_appears_once(backfill):
-    rows = pos_rows(backfill)
+def test_skus_exist_in_product_master_except_seeded_unknown(backfill):
+    known = product_skus(backfill)
+    assert {r["sku"] for r in read_csvs(backfill, "pos")} - known == {UNKNOWN_SKU}
+    for folder in ["shipments", "deliveries", "write_offs", "cycle_counts"]:
+        assert {r["sku"] for r in read_csvs(backfill, folder)} <= known, folder
 
-    assert sum(r["sku"] == data.UNKNOWN_SKU for r in rows) == 1
 
-    line_counts = Counter((r["transaction_id"], r["line_number"]) for r in rows)
-    duplicated_txns = {txn for (txn, _), n in line_counts.items() if n > 1}
-    assert len(duplicated_txns) == 1
+def test_backfill_holds_one_of_each_anomaly(backfill):
+    log = simulated_anomalies(DAYS)
+    assert sorted(a["anomaly"] for a in log) == sorted(FIRST_OCCURRENCE)
+    by_kind = {a["anomaly"]: a for a in log}
+    pos = read_csvs(backfill, "pos")
+
+    assert sum(r["sku"] == UNKNOWN_SKU for r in pos) == 1
+
+    line_counts = Counter((r["transaction_id"], r["line_number"]) for r in pos)
+    assert len({txn for (txn, _), n in line_counts.items() if n > 1}) == 1
 
     files_per_day = Counter(p.name[4:14] for p in (backfill / "pos").glob("pos_*.csv"))
-    missing_day = (START + timedelta(days=data.MISSING_STORE_DAY)).isoformat()
-    assert files_per_day[missing_day] == 4
-    assert all(n == 5 for day, n in files_per_day.items() if day != missing_day)
+    short_days = {a["day"].isoformat() for a in log if a["anomaly"] in ("missing_pos_file", "late_pos_file")}
+    assert {day for day, n in files_per_day.items() if n == STORES - 1} == short_days
+    assert all(n == STORES for day, n in files_per_day.items() if day not in short_days)
+
+    partial = by_kind["partial_count"]
+    category = partial["detail"].split(":")[0]
+    in_category = sum(p["category"] == category for p in data.build_products(SKUS, SEED))
+    counted = [r for r in read_csvs(backfill, "cycle_counts")
+               if r["count_date"] == partial["day"].isoformat() and r["store_id"] == partial["store_id"]]
+    assert len(counted) < in_category
+
+
+def test_late_file_and_out_of_order_shipment_land_in_the_next_batch(backfill):
+    late = next(a for a in simulated_anomalies(DAYS) if a["anomaly"] == "late_pos_file")
+    late_file = backfill / "pos" / f"pos_{late['day']}_{late['store_id']}.csv"
+    assert not late_file.exists()
+
+    generate(backfill, "--next-days", "1")
+
+    assert late_file.exists()
+    file_date = {(r["shipment_id"], r["line_number"], r["event_type"]): r["file"][10:20]
+                 for r in read_csvs(backfill, "shipments")}
+    out_of_order = {sid for (sid, line, event), landed in file_date.items()
+                    if event == "RECEIVED" and landed < file_date[(sid, line, "SHIPPED")]}
+    assert len(out_of_order) == 1
+
+
+def test_every_received_event_matches_a_shipped_event(backfill):
+    generate(backfill, "--next-days", "1")  # land the out-of-order SHIPPED events
+    events = read_csvs(backfill, "shipments")
+    shipped = {(r["shipment_id"], r["line_number"]): r for r in events if r["event_type"] == "SHIPPED"}
+    received = [r for r in events if r["event_type"] == "RECEIVED"]
+    assert received
+    for r in received:
+        s = shipped[(r["shipment_id"], r["line_number"])]
+        assert (s["sku"], s["quantity"], s["ship_date"]) == (r["sku"], r["quantity"], r["ship_date"])
+        assert r["ship_date"] < r["received_date"]
+
+
+def test_cycle_counts_reconcile_with_recorded_movements(tmp_path):
+    """Day-0 count + receipts - sales - write-offs = counted stock, except where an anomaly hid a sale."""
+    days = DAYS + 3  # past the count on day 13, so late files and delivery batches up to it have landed
+    generate(tmp_path, "--days", str(days))
+    hidden_sales = {a["store_id"] for a in simulated_anomalies(days)
+                    if a["anomaly"] in ("unknown_sku", "missing_pos_file")}
+
+    movements = []  # (store_id, sku, date, signed quantity)
+    counts = []
+    for r in read_csvs(tmp_path, "cycle_counts"):
+        if r["count_type"] == "FULL":
+            movements.append((r["store_id"], r["sku"], r["count_date"], int(r["counted_qty"])))
+        else:
+            counts.append(r)
+    for r in read_csvs(tmp_path, "shipments"):
+        if r["event_type"] == "RECEIVED":
+            movements.append((r["store_id"], r["sku"], r["received_date"], int(r["quantity"])))
+    for r in read_csvs(tmp_path, "deliveries"):
+        movements.append((r["store_id"], r["sku"], r["delivered_date"], int(r["quantity"])))
+    sales = {(r["transaction_id"], r["line_number"]): r for r in read_csvs(tmp_path, "pos")}  # drop resends
+    for r in sales.values():
+        movements.append((r["store_id"], r["sku"], r["sold_at"][:10], -int(r["quantity"])))
+    for r in read_csvs(tmp_path, "write_offs"):
+        movements.append((r["store_id"], r["sku"], r["write_off_date"], -int(r["quantity"])))
+
+    checked = 0
+    for c in counts:
+        if c["store_id"] in hidden_sales or c["count_date"] > (START + timedelta(days=DAYS - 1)).isoformat():
+            continue
+        book = sum(q for store_id, sku, day, q in movements
+                   if (store_id, sku) == (c["store_id"], c["sku"]) and day <= c["count_date"])
+        assert book == int(c["counted_qty"]), c
+        checked += 1
+    assert checked > 0
+
+
+def test_stock_runs_out_sometimes(backfill):
+    """Sales are capped by stock, so the busiest SKUs sell out between deliveries."""
+    counts = read_csvs(backfill, "cycle_counts")
+    assert any(r["counted_qty"] == "0" for r in counts)
+    assert all(int(r["counted_qty"]) >= 0 for r in counts)
+
+
+def test_product_snapshots_change_one_cost_and_one_category(backfill):
+    snapshots = sorted((backfill / "products").glob("products_*.parquet"))
+    assert len(snapshots) == 2
+    first, second = (pq.read_table(p).to_pylist() for p in snapshots)
+    for path, rows in zip(snapshots, (first, second)):
+        assert {r["snapshot_date"].isoformat() for r in rows} == {path.stem[9:]}
+    changed = Counter(
+        field for a, b in zip(first, second) for field in ("unit_cost", "category", "unit_price") if a[field] != b[field]
+    )
+    assert changed == {"unit_cost": 1, "category": 1}
 
 
 def test_same_seed_produces_identical_files(tmp_path):
@@ -91,6 +201,7 @@ def test_next_days_without_a_backfill_fails(tmp_path):
         generate(tmp_path, "--next-days", "1")
 
 
-def test_unit_cost_is_decimal_10_2(backfill):
-    schema = pq.read_schema(backfill / "products" / "products.parquet")
+def test_parquet_types(backfill):
+    schema = pq.read_schema(next((backfill / "products").glob("*.parquet")))
     assert schema.field("unit_cost").type == pa.decimal128(10, 2)
+    assert schema.field("snapshot_date").type == pa.date32()

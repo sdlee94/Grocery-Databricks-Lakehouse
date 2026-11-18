@@ -1,4 +1,4 @@
--- Cycle counts exactly as received (day 1: the day-0 full count). Columns stay as strings.
+-- Cycle counts exactly as received: the day-0 full count, then weekly rotating-category counts. Columns stay as strings.
 CREATE OR REFRESH STREAMING TABLE cycle_counts_raw
 COMMENT 'Raw store x SKU cycle counts, append-only. source_file links each row to its landing file.'
 AS SELECT
