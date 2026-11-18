@@ -160,12 +160,12 @@ def test_stock_runs_out_sometimes(backfill):
     assert all(int(r["counted_qty"]) >= 0 for r in counts)
 
 
-def test_product_snapshots_change_one_cost_and_one_category(backfill):
-    snapshots = sorted((backfill / "products").glob("products_*.parquet"))
-    assert len(snapshots) == 2
-    first, second = (pq.read_table(p).to_pylist() for p in snapshots)
-    for path, rows in zip(snapshots, (first, second)):
-        assert {r["snapshot_date"].isoformat() for r in rows} == {path.stem[9:]}
+def test_product_extracts_change_one_cost_and_one_category(backfill):
+    extracts = sorted((backfill / "products").glob("products_*.parquet"))
+    assert len(extracts) == 2
+    first, second = (pq.read_table(p).to_pylist() for p in extracts)
+    for path, rows in zip(extracts, (first, second)):
+        assert {r["extract_date"].isoformat() for r in rows} == {path.stem[9:]}
     changed = Counter(
         field for a, b in zip(first, second) for field in ("unit_cost", "category", "unit_price") if a[field] != b[field]
     )
@@ -204,4 +204,4 @@ def test_next_days_without_a_backfill_fails(tmp_path):
 def test_parquet_types(backfill):
     schema = pq.read_schema(next((backfill / "products").glob("*.parquet")))
     assert schema.field("unit_cost").type == pa.decimal128(10, 2)
-    assert schema.field("snapshot_date").type == pa.date32()
+    assert schema.field("extract_date").type == pa.date32()

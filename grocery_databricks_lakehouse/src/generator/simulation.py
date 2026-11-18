@@ -33,7 +33,7 @@ MAX_DELIVERY_BATCH_DAYS = 3  # one deliveries file covers 1-3 days
 TARGET_COVER_DAYS = 10  # stock target in days of demand, capped by shelf life
 MAX_DAILY_DAMAGES = 3  # per store
 COUNT_DAY_OFFSET = 6  # cycle counts at close on day offsets 6, 13, 20, ...
-PRODUCT_CHANGE_DAY = 7  # offset of the second product snapshot (one cost and one category change)
+PRODUCT_CHANGE_DAY = 7  # offset of the second product extract (one cost and one category change)
 
 # Each anomaly type first appears on a fixed offset inside the default 14-day backfill, so every
 # backfill contains one of each; from RANDOM_FROM_DAY on, each type fires at ANOMALY_RATE per day.
@@ -112,8 +112,8 @@ class Simulation:
         """Yield (day, files landing that day) from start_date to end_date. Day-0 files come with the first day."""
         day0 = self.start - timedelta(days=1)
         opening = [
-            LandingFile(f"products/products_{day0}.parquet", self.product_snapshot(self.products, day0)),
-            LandingFile(f"stores/stores_{day0}.parquet", [{**s, "snapshot_date": day0} for s in self.stores]),
+            LandingFile(f"products/products_{day0}.parquet", self.product_extract(self.products, day0)),
+            LandingFile(f"stores/stores_{day0}.parquet", [{**s, "extract_date": day0} for s in self.stores]),
             LandingFile(f"cycle_counts/cycle_count_{day0}.csv", self.open_stock(day0)),
         ]
         day = self.start
@@ -326,7 +326,7 @@ class Simulation:
         self.landing[day].append(LandingFile(f"cycle_counts/cycle_count_{day}.csv", rows))
 
     def changed_products(self, day: date) -> list[dict]:
-        """Product snapshot with one cost increase and one recategorisation (both among DC-replenished SKUs)."""
+        """Product extract with one cost increase and one recategorisation (both among DC-replenished SKUs)."""
         rng = random.Random(f"{self.seed}:product_change")
         cost_change, category_change = rng.sample(self.dc_products, 2)
         new_category = rng.choice(
@@ -339,11 +339,11 @@ class Simulation:
             elif p is category_change:
                 p = {**p, "category": new_category}
             products.append(p)
-        return self.product_snapshot(products, day)
+        return self.product_extract(products, day)
 
     @staticmethod
-    def product_snapshot(products: list[dict], snapshot_date: date) -> list[dict]:
-        return [{**p, "snapshot_date": snapshot_date} for p in products]
+    def product_extract(products: list[dict], extract_date: date) -> list[dict]:
+        return [{**p, "extract_date": extract_date} for p in products]
 
     def delivery_batch_ends(self, day: date) -> bool:
         """A deliveries file closes when the next day starts a new batch: at random, or after the max batch length."""

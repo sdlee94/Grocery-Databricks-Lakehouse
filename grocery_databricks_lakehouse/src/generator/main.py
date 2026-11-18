@@ -29,7 +29,7 @@ PRODUCT_SCHEMA = pa.schema([
     ("shelf_life_days", pa.int32()),
     ("unit_cost", pa.decimal128(10, 2)),
     ("unit_price", pa.decimal128(10, 2)),
-    ("snapshot_date", pa.date32()),
+    ("extract_date", pa.date32()),
 ])
 
 STORE_SCHEMA = pa.schema([
@@ -39,7 +39,7 @@ STORE_SCHEMA = pa.schema([
     ("city", pa.string()),
     ("province", pa.string()),
     ("store_size", pa.string()),
-    ("snapshot_date", pa.date32()),
+    ("extract_date", pa.date32()),
 ])
 
 PARQUET_SCHEMAS = {"products": PRODUCT_SCHEMA, "stores": STORE_SCHEMA}
