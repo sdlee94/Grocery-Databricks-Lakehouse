@@ -1,11 +1,13 @@
 """Write synthetic grocery source files into the landing volume, one folder per source.
 
 Two modes:
-  backfill:   --start-date/--days generates POS files for that window (default 14 days from 2026-11-01).
-  next batch: --next-days N generates the N days after the latest POS file already landed.
+  backfill:   --start-date/--days simulates that window (default 14 days from 2026-11-01).
+  next batch: --next-days N simulates the N days after the latest POS file already landed.
 
-Landed files are immutable: existing files are skipped, so masters and the day-0 count are
-written once, and a rerun after a failure only fills in what is missing.
+Both replay the simulation from --start-date and write only files that have landed by the
+last simulated day. Landed files are immutable: existing files are skipped, so a rerun after
+a failure only fills in what is missing, and a late file appears in the run that reaches its
+landing day.
 """
 
 import argparse
@@ -18,6 +20,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from generator import data
+from generator.simulation import LandingFile, Simulation
 
 PRODUCT_SCHEMA = pa.schema([
     ("sku", pa.string()),
@@ -26,6 +29,7 @@ PRODUCT_SCHEMA = pa.schema([
     ("shelf_life_days", pa.int32()),
     ("unit_cost", pa.decimal128(10, 2)),
     ("unit_price", pa.decimal128(10, 2)),
+    ("extract_date", pa.date32()),
 ])
 
 STORE_SCHEMA = pa.schema([
@@ -35,16 +39,29 @@ STORE_SCHEMA = pa.schema([
     ("city", pa.string()),
     ("province", pa.string()),
     ("store_size", pa.string()),
+    ("extract_date", pa.date32()),
 ])
+
+PARQUET_SCHEMAS = {"products": PRODUCT_SCHEMA, "stores": STORE_SCHEMA}
+
+# Explicit columns so a day with no rows (e.g. no write-offs) still lands a header-only file.
+CSV_COLUMNS = {
+    "pos": ["transaction_id", "line_number", "store_id", "sku", "quantity", "unit_price", "sold_at"],
+    "shipments": ["shipment_id", "line_number", "store_id", "sku", "quantity", "event_type",
+                  "event_date", "ship_date", "received_date"],
+    "deliveries": ["delivery_id", "store_id", "sku", "quantity", "delivered_date", "supplier"],
+    "write_offs": ["store_id", "sku", "quantity", "reason", "write_off_date"],
+    "cycle_counts": ["count_date", "store_id", "sku", "counted_qty", "count_type"],
+}
 
 
 def write_parquet(rows: list[dict], schema: pa.Schema, path: Path) -> None:
     pq.write_table(pa.Table.from_pylist(rows, schema=schema), path)
 
 
-def write_csv(rows: list[dict], path: Path) -> None:
+def write_csv(rows: list[dict], columns: list[str], path: Path) -> None:
     with path.open("w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(f, fieldnames=columns)
         writer.writeheader()
         writer.writerows(rows)
 
@@ -62,6 +79,14 @@ def write_once(path: Path, write: Callable[[Path], None]) -> bool:
     write(tmp)
     tmp.replace(path)
     return True
+
+
+def write_landing_file(file: LandingFile, path: Path) -> None:
+    folder = Path(file.path).parent.name
+    if file.path.endswith(".parquet"):
+        write_parquet(file.rows, PARQUET_SCHEMAS[folder], path)
+    else:
+        write_csv(file.rows, CSV_COLUMNS[folder], path)
 
 
 def latest_pos_date(pos_dir: Path) -> date | None:
@@ -89,38 +114,26 @@ def main() -> None:
         latest = latest_pos_date(out / "pos")
         if latest is None:
             parser.error(f"--next-days needs existing POS files in {out / 'pos'}; run a backfill first")
-        first_day, n_days = latest + timedelta(days=1), args.next_days
+        first_day, end_day = latest + timedelta(days=1), latest + timedelta(days=args.next_days)
     else:
-        first_day, n_days = args.start_date, args.days
-    pos_days = [first_day + timedelta(days=i) for i in range(n_days)]
+        first_day, end_day = args.start_date, args.start_date + timedelta(days=args.days - 1)
 
     stores = data.build_stores(args.stores, args.seed)
     products = data.build_products(args.skus, args.seed)
-    count = data.build_day0_count(stores, products, args.start_date, args.seed)
+    simulation = Simulation(stores, products, args.start_date, args.seed)
 
     written = skipped = 0
-    for path, write in [
-        (out / "products" / "products.parquet", lambda p: write_parquet(products, PRODUCT_SCHEMA, p)),
-        (out / "stores" / "stores.parquet", lambda p: write_parquet(stores, STORE_SCHEMA, p)),
-        (out / "cycle_counts" / f"cycle_count_{count[0]['count_date']}.csv", lambda p: write_csv(count, p)),
-    ]:
-        if write_once(path, write):
-            written += 1
-        else:
-            skipped += 1
+    for _, files in simulation.run(end_day):
+        for file in files:
+            if write_once(out / file.path, lambda p, file=file: write_landing_file(file, p)):
+                written += 1
+            else:
+                skipped += 1
 
-    pos_lines = 0
-    for day, store_id, rows in data.build_pos(stores, products, args.start_date, pos_days, args.seed):
-        if write_once(out / "pos" / f"pos_{day.isoformat()}_{store_id}.csv", lambda p, rows=rows: write_csv(rows, p)):
-            written += 1
-            pos_lines += len(rows)
-        else:
-            skipped += 1
-
-    print(
-        f"POS days {pos_days[0]} to {pos_days[-1]}: wrote {written} files ({pos_lines} new POS lines), "
-        f"skipped {skipped} existing, in {out}"
-    )
+    print(f"Simulated {args.start_date} to {end_day}: wrote {written} files, skipped {skipped} existing, in {out}")
+    for a in simulation.anomalies:
+        if a["day"] >= first_day:
+            print(f"  anomaly {a['day']} {a['anomaly']} {a['store_id']}: {a['detail']}")
 
 
 if __name__ == "__main__":

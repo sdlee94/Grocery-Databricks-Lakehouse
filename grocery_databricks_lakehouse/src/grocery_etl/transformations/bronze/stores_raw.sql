@@ -1,6 +1,6 @@
--- Store master snapshots as received (Parquet).
+-- Store master extracts as received (Parquet).
 CREATE OR REFRESH STREAMING TABLE stores_raw
-COMMENT 'Raw store master snapshots, append-only. source_file links each row to its landing file.'
+COMMENT 'Raw store master extracts, append-only. source_file links each row to its landing file.'
 AS SELECT
   *,
   _metadata.file_path AS source_file,
