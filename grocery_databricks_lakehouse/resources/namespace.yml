@@ -8,6 +8,9 @@ resources:
     grocery:
       name: ${var.catalog}
       comment: Grocery inventory lakehouse (${bundle.target})
+      # Declared because Unity Catalog sets it on creation; without it every deploy reports a change.
+      properties:
+        collation: UTF8_BINARY
       grants:
         - principal: data_engineers
           privileges: [ALL_PRIVILEGES]

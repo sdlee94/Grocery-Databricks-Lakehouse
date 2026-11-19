@@ -1,6 +1,6 @@
-# One declarative pipeline for bronze -> silver -> gold. Day 1 has bronze only.
-# Unqualified table names land in the default schema (bronze); later layers will
-# use silver.<table> / gold.<table>.
+# One declarative pipeline for bronze -> silver -> gold.
+# Bronze uses unqualified names, which land in the default schema (bronze).
+# Silver and gold use ${catalog}.<schema>.<table>, so the same SQL deploys to any target.
 
 resources:
   pipelines:
@@ -12,7 +12,8 @@ resources:
       root_path: ../src/grocery_etl
 
       configuration:
-        # Read in SQL as ${landing_path}
+        # Read in SQL as ${catalog} and ${landing_path}
+        catalog: ${resources.catalogs.grocery.name}
         landing_path: /Volumes/${var.catalog}/${resources.volumes.landing.schema_name}/${resources.volumes.landing.name}
 
       libraries:
