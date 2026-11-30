@@ -17,7 +17,7 @@ STORE_LOCATIONS = [
     ("Saskatoon", "SK"), ("Regina", "SK"), ("Winnipeg", "MB"), ("Brandon", "MB"),
 ]
 BANNERS = ["Northfield Market", "Northfield Express", "Northfield Fresh"]
-STORE_SIZES = {"small": 80, "medium": 150, "large": 250}  # average transactions per day
+STORE_SIZES = {"small": 240, "medium": 450, "large": 750}  # average transactions per day
 
 # category: (shelf life in days, min unit cost, max unit cost, items)
 CATEGORIES = {
@@ -30,6 +30,11 @@ CATEGORIES = {
     "Beverages": (270, 0.80, 6.00, ["Orange Juice", "Sparkling Water", "Cola", "Coffee Beans", "Green Tea"]),
     "Household": (730, 1.50, 12.00, ["Paper Towels", "Dish Soap", "Laundry Detergent", "Garbage Bags"]),
 }
+# Share of SKUs and of units sold per category (%): perishables are fewer SKUs that each sell faster.
+CATEGORY_SKU_SHARE = {"Produce": 8, "Dairy": 10, "Bakery": 5, "Meat": 6, "Frozen": 14, "Pantry": 32,
+                      "Beverages": 15, "Household": 10}
+CATEGORY_UNIT_SHARE = {"Produce": 16, "Dairy": 16, "Bakery": 7, "Meat": 9, "Frozen": 10, "Pantry": 22,
+                       "Beverages": 12, "Household": 8}
 BRANDS = ["Northfield", "Prairie Gold", "Coastline", "Harvest Valley", "Maple Ridge"]
 SIZES = ["Small", "Regular", "Large", "Family Size"]
 
@@ -55,7 +60,7 @@ def build_products(n_skus: int, seed: int) -> list[dict]:
     rng = random.Random(f"{seed}:products")
     products = []
     for i in range(1, n_skus + 1):
-        category = rng.choice(list(CATEGORIES))
+        category = rng.choices(list(CATEGORY_SKU_SHARE), weights=list(CATEGORY_SKU_SHARE.values()))[0]
         shelf_life_days, min_cost, max_cost, items = CATEGORIES[category]
         unit_cost = Decimal(str(rng.uniform(min_cost, max_cost))).quantize(CENTS)
         markup = Decimal(str(rng.uniform(1.2, 1.6)))
@@ -71,9 +76,13 @@ def build_products(n_skus: int, seed: int) -> list[dict]:
 
 
 def sku_weights(products: list[dict], seed: int) -> list[float]:
-    """Relative sales popularity per SKU: long-tailed, so a few SKUs sell most units."""
+    """Relative sales popularity per SKU: long-tailed, so a few SKUs sell most units, scaled so each
+    category's share of units sold matches CATEGORY_UNIT_SHARE."""
     rng = random.Random(f"{seed}:popularity")
-    return [rng.paretovariate(1.5) for _ in products]
+    return [
+        rng.paretovariate(1.5) * CATEGORY_UNIT_SHARE[p["category"]] / CATEGORY_SKU_SHARE[p["category"]]
+        for p in products
+    ]
 
 
 def pos_demand(store: dict, products: list[dict], cum_weights: list[float], day: date, seed: int):

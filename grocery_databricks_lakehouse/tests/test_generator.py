@@ -16,7 +16,7 @@ from generator.simulation import FIRST_OCCURRENCE, UNKNOWN_SKU, Simulation
 # Small slice so tests run fast; the default 14-day backfill holds the first occurrence of every anomaly.
 STORES, SKUS, SEED = 5, 30, 7
 SLICE = ["--stores", str(STORES), "--skus", str(SKUS), "--seed", str(SEED)]
-START = date(2026, 11, 1)
+START = date(2025, 11, 19)
 DAYS = 14
 
 
@@ -153,11 +153,18 @@ def test_cycle_counts_reconcile_with_recorded_movements(tmp_path):
     assert checked > 0
 
 
-def test_stock_runs_out_sometimes(backfill):
-    """Sales are capped by stock, so the busiest SKUs sell out between deliveries."""
-    counts = read_csvs(backfill, "cycle_counts")
-    assert any(r["counted_qty"] == "0" for r in counts)
-    assert all(int(r["counted_qty"]) >= 0 for r in counts)
+def test_counted_stock_is_never_negative(backfill):
+    assert all(int(r["counted_qty"]) >= 0 for r in read_csvs(backfill, "cycle_counts"))
+
+
+def test_full_catalogue_has_realistic_fill_rate_and_waste():
+    """At 2,000 SKUs some demand is lost to stock-outs, most is met, and expiry waste stays under 10% of sales."""
+    sim = Simulation(data.build_stores(STORES, SEED), data.build_products(2000, SEED), START, SEED)
+    for _ in sim.run(START + timedelta(days=55)):
+        pass
+    units = sim.units
+    assert 0.92 <= units["sold"] / units["demanded"] <= 0.97
+    assert units["expired"] / units["sold"] < 0.10
 
 
 def test_product_extracts_change_one_cost_and_one_category(backfill):

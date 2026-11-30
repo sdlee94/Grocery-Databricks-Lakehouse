@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
 from itertools import accumulate
+from statistics import NormalDist
 
 from generator import data
 
@@ -31,6 +32,8 @@ DSD_SUPPLIERS = {"Bakery": "Golden Crust Bakery", "Dairy": "Prairie Dairy Co-op"
 DSD_VISIT_RATE = 0.6  # chance a supplier visits a store on a given day
 MAX_DELIVERY_BATCH_DAYS = 3  # one deliveries file covers 1-3 days
 TARGET_COVER_DAYS = 10  # stock target in days of demand, capped by shelf life
+MAX_LEAD_DAYS = 3  # DC shipments arrive 1-3 days after shipping
+SERVICE_LEVEL = 0.7  # chance stock at the reorder point covers demand until the next delivery
 MAX_DAILY_DAMAGES = 3  # per store
 COUNT_DAY_OFFSET = 6  # cycle counts at close on day offsets 6, 13, 20, ...
 PRODUCT_CHANGE_DAY = 7  # offset of the second product extract (one cost and one category change)
@@ -53,7 +56,7 @@ OUT_OF_ORDER_DAYS = 4  # longer than the 3-day max lead time, so RECEIVED always
 
 @dataclass(frozen=True)
 class LandingFile:
-    path: str  # relative to the landing root, e.g. "pos/pos_2026-11-01_S001.csv"
+    path: str  # relative to the landing root, e.g. "pos/pos_2025-11-19_S001.csv"
     rows: list[dict]
 
 
@@ -107,6 +110,7 @@ class Simulation:
         self.delivery_batch: list[dict] = []
         self.delivery_batch_start = start_date
         self.anomalies: list[dict] = []  # every anomaly applied, for tests and silver checks
+        self.units: Counter = Counter()  # demanded, sold, expired and damaged units, for realism checks
 
     def run(self, end_date: date) -> Iterator[tuple[date, list[LandingFile]]]:
         """Yield (day, files landing that day) from start_date to end_date. Day-0 files come with the first day."""
@@ -131,10 +135,8 @@ class Simulation:
             store_daily_units = data.STORE_SIZES[store["store_size"]] * data.AVG_UNITS_PER_TXN
             for product, weight in zip(self.products, self.weights):
                 key = (store["store_id"], product["sku"])
-                daily = store_daily_units * weight / total_weight
-                cover = min(TARGET_COVER_DAYS, product["shelf_life_days"] - 1)
-                reorder_point = max(1, math.ceil(daily * cover / 2))
-                self.policy[key] = Policy(reorder_point, max(reorder_point + 1, round(daily * cover)))
+                self.policy[key] = self.reorder_policy(store_daily_units * weight / total_weight,
+                                                       product["shelf_life_days"])
                 qty = round(self.policy[key].order_up_to * rng.uniform(0.6, 1.0))
                 expiry = self.start + timedelta(days=rng.randrange(product["shelf_life_days"]))
                 self.stock[key] = [[expiry, qty]] if qty else []
@@ -146,6 +148,17 @@ class Simulation:
                     "count_type": "FULL",
                 })
         return rows
+
+    @staticmethod
+    def reorder_policy(daily: float, shelf_life: int) -> Policy:
+        """Reorder when stock may not last until the next delivery; top up by up to TARGET_COVER_DAYS of
+        demand, but for perishables no more than sells before it expires."""
+        reorder_point = max(1, demand_quantile(daily * (MAX_LEAD_DAYS + 1), SERVICE_LEVEL))
+        sellable = daily * (shelf_life - 1)
+        top_up = round(daily * min(TARGET_COVER_DAYS, shelf_life - 1))
+        if shelf_life <= 30:
+            top_up = min(top_up, math.floor(sellable) + 1 - reorder_point)
+        return Policy(reorder_point, max(reorder_point, reorder_point + top_up))
 
     def simulate_day(self, day: date) -> None:
         offset = (day - self.start).days
@@ -217,6 +230,8 @@ class Simulation:
         n_txns = 0
         for sold_at, lines in data.pos_demand(store, self.products, self.cum_weights, day, self.seed):
             sold = [(p, n) for p, qty in lines if (n := take(self.stock[(store_id, p["sku"])], qty))]
+            self.units["demanded"] += sum(qty for _, qty in lines)
+            self.units["sold"] += sum(n for _, n in sold)
             if not sold:
                 continue  # every item out of stock: the customer leaves without buying
             n_txns += 1
@@ -257,6 +272,7 @@ class Simulation:
             expired = sum(qty for expiry, qty in lots if expiry <= day)
             if expired:
                 totals[(product["sku"], "EXPIRY")] += expired
+                self.units["expired"] += expired
                 lots[:] = [lot for lot in lots if lot[0] > day]
 
         rng = random.Random(f"{self.seed}:damage:{store_id}:{day}")
@@ -264,6 +280,7 @@ class Simulation:
             sku = rng.choice(self.products)["sku"]
             if take(self.stock[(store_id, sku)], 1):
                 totals[(sku, "DAMAGE")] += 1
+                self.units["damaged"] += 1
 
         return [
             {"store_id": store_id, "sku": sku, "quantity": qty, "reason": reason, "write_off_date": day.isoformat()}
@@ -283,7 +300,7 @@ class Simulation:
                     lines.append((len(lines) + 1, product["sku"], qty))
                     self.in_transit_qty[key] += qty
             if lines:
-                lead_days = random.Random(f"{self.seed}:lead_time:{store_id}:{day}").randint(1, 3)
+                lead_days = random.Random(f"{self.seed}:lead_time:{store_id}:{day}").randint(1, MAX_LEAD_DAYS)
                 shipment = {"shipment_id": f"SH-{store_id}-{day:%Y%m%d}", "store_id": store_id,
                             "ship_date": day, "lines": lines}
                 self.in_transit[day + timedelta(days=lead_days)].append(shipment)
@@ -303,8 +320,8 @@ class Simulation:
             ]
 
     def count(self, day: date, offset: int, partial_store: str | None) -> None:
-        """Each store counts one category at close, rotating weekly."""
-        categories = list(data.CATEGORIES)
+        """Each store counts one category at close, rotating weekly through the categories it stocks."""
+        categories = [c for c in data.CATEGORIES if any(p["category"] == c for p in self.products)]
         rows = []
         for i, store_id in enumerate(self.store_ids):
             category = categories[(offset // 7 + i) % len(categories)]
@@ -351,6 +368,19 @@ class Simulation:
         batch_days = (day - self.delivery_batch_start).days + 1
         rng = random.Random(f"{self.seed}:delivery_batch:{next_offset}")
         return batch_days >= MAX_DELIVERY_BATCH_DAYS or rng.random() < 0.5
+
+
+def demand_quantile(mean: float, p: float) -> int:
+    """Smallest stock level that covers Poisson demand with the given mean with probability p."""
+    if mean > 30:  # normal approximation; exp(-mean) underflows for large means
+        return math.ceil(mean + NormalDist().inv_cdf(p) * math.sqrt(mean))
+    k, term = 0, math.exp(-mean)
+    cdf = term
+    while cdf < p:
+        k += 1
+        term *= mean / k
+        cdf += term
+    return k
 
 
 def shipment_event(shipment: dict, line_number: int, sku: str, qty: int, event_type: str, event_date: date) -> dict:
