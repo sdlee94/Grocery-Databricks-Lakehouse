@@ -1,7 +1,7 @@
 """Write synthetic grocery source files into the landing volume, one folder per source.
 
 Two modes:
-  backfill:   --start-date/--days simulates that window (default 14 days from 2026-11-01).
+  backfill:   --start-date/--days simulates that window (default 14 days from 2025-11-19).
   next batch: --next-days N simulates the N days after the latest POS file already landed.
 
 Both replay the simulation from --start-date and write only files that have landed by the
@@ -98,13 +98,13 @@ def latest_pos_date(pos_dir: Path) -> date | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output-dir", required=True, help="e.g. /Volumes/grocery_dev/bronze/landing")
-    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2026, 11, 1),
+    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2025, 11, 19),
                         help="first day of the simulation")
     parser.add_argument("--days", type=int, default=14, help="backfill length from --start-date")
     parser.add_argument("--next-days", type=int, default=0,
                         help="if > 0, generate this many days after the latest landed POS file instead of a backfill")
     parser.add_argument("--stores", type=int, default=25)
-    parser.add_argument("--skus", type=int, default=200)
+    parser.add_argument("--skus", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
 
