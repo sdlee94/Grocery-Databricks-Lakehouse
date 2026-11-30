@@ -50,6 +50,17 @@ resources:
         - principal: finance
           privileges: [USE_SCHEMA, SELECT]
 
+    # No analyst grants on governance or ops; data_engineers inherit access from the catalog.
+    governance:
+      name: governance
+      catalog_name: ${resources.catalogs.grocery.name}
+      comment: Row filter and column mask functions and the access mapping table
+
+    ops:
+      name: ops
+      catalog_name: ${resources.catalogs.grocery.name}
+      comment: Operational tables such as the pipeline event log
+
   volumes:
     landing:
       name: landing

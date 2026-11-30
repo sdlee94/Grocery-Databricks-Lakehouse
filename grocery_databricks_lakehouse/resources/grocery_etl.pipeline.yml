@@ -11,6 +11,12 @@ resources:
       serverless: true
       root_path: ../src/grocery_etl
 
+      # Fixed name in ops, so dashboards can query it and it stays out of the medallion schemas.
+      event_log:
+        catalog: ${resources.catalogs.grocery.name}
+        schema: ${resources.schemas.ops.name}
+        name: grocery_etl_event_log
+
       configuration:
         # Read in SQL as ${catalog} and ${landing_path}
         catalog: ${resources.catalogs.grocery.name}
