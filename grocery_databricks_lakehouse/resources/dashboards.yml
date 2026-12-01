@@ -1,0 +1,34 @@
+# AI/BI dashboards (design doc section 10). Layouts live in src/dashboards/*.lvdash.json.
+# Queries run with each viewer's credentials (embed_credentials: false), so gold row filters and
+# the cost mask apply per viewer. dataset_catalog points the datasets at this target's catalog.
+
+resources:
+  dashboards:
+    inventory_health:
+      display_name: Inventory health
+      file_path: ../src/dashboards/inventory_health.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}
+      embed_credentials: false
+      permissions:
+        - group_name: data_engineers
+          level: CAN_MANAGE
+        - group_name: store_managers
+          level: CAN_RUN
+        - group_name: merchants
+          level: CAN_RUN
+        - group_name: replenishment_analysts
+          level: CAN_RUN
+        - group_name: finance
+          level: CAN_RUN
+
+    # Reads bronze, silver and the pipeline event log, so it is for the data team only.
+    data_health:
+      display_name: Data health
+      file_path: ../src/dashboards/data_health.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}
+      embed_credentials: false
+      permissions:
+        - group_name: data_engineers
+          level: CAN_MANAGE

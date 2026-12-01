@@ -18,6 +18,13 @@ artifacts:
 variables:
   catalog:
     description: Unity Catalog catalog for this target
+  warehouse_id:
+    description: SQL warehouse for dashboards, Genie and alerts
+    lookup:
+      warehouse: Serverless Starter Warehouse
+  schedule_pause_status:
+    description: Pause status for SQL alert schedules (the trigger_pause_status preset covers jobs only)
+    default: UNPAUSED
 
 targets:
   dev:
@@ -31,6 +38,7 @@ targets:
     # Workspace host is resolved from your Databricks CLI profile (~/.databrickscfg) or DATABRICKS_HOST.
     variables:
       catalog: grocery_dev
+      schedule_pause_status: PAUSED
   prod:
     mode: production
     workspace:

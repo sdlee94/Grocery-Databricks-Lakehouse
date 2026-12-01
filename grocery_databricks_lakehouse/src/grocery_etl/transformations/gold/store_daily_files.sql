@@ -3,6 +3,11 @@
 -- The expectation records how many store-days are missing; a SQL alert notifies the data team.
 
 CREATE OR REFRESH MATERIALIZED VIEW ${catalog}.gold.store_daily_files (
+  business_date DATE COMMENT 'POS business date the file covers',
+  store_id STRING COMMENT 'Store code, joins to dim_store',
+  file_landed BOOLEAN COMMENT 'True once the store POS file for the date has loaded',
+  source_file STRING COMMENT 'Landing file path; NULL while missing',
+  loaded_at TIMESTAMP COMMENT 'When the file loaded into bronze',
   CONSTRAINT pos_file_landed EXPECT (file_landed)
 )
 COMMENT 'One row per store and business date: whether its POS file has landed, and when.'

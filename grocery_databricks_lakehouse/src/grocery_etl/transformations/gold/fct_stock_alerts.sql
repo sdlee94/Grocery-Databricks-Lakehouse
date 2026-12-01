@@ -1,7 +1,13 @@
 -- Stock alerts: one row per store, SKU, day and alert type, from fct_inventory_daily.
 -- Thresholds live in alert_threshold, one row per category, so they can change without new logic.
 
-CREATE OR REFRESH MATERIALIZED VIEW ${catalog}.gold.alert_threshold
+CREATE OR REFRESH MATERIALIZED VIEW ${catalog}.gold.alert_threshold (
+  category STRING COMMENT 'Product category the thresholds apply to',
+  low_days_of_supply INT COMMENT 'LOW alert when days of supply is below this',
+  overstock_days_of_supply INT COMMENT 'OVERSTOCK alert when days of supply is above this and the excess rule holds',
+  overstock_min_excess_units INT COMMENT 'OVERSTOCK also needs on-hand to exceed that many days of sales by at least this many units',
+  stale_count_days INT COMMENT 'STALE_COUNT alert when days since the last count is above this'
+)
 COMMENT 'Alert thresholds per category: low and overstock in days of supply, the excess units overstock needs, stale count in days since last count.'
 AS SELECT * FROM VALUES
   -- Overstock sits just above the most a normal reorder tops up to: 10 days of demand, capped at

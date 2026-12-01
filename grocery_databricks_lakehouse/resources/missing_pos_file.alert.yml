@@ -1,0 +1,28 @@
+# SQL alert (design doc section 8): notifies the deploying user when any store's POS file is missing
+# for the latest business date. Runs after the nightly refresh; paused in dev.
+
+resources:
+  alerts:
+    missing_pos_file:
+      display_name: Missing POS file
+      warehouse_id: ${var.warehouse_id}
+      query_text: |
+        SELECT count_if(NOT file_landed) AS missing_files
+        FROM ${var.catalog}.gold.store_daily_files
+        WHERE business_date = (SELECT max(business_date) FROM ${var.catalog}.gold.store_daily_files)
+      evaluation:
+        source:
+          name: missing_files
+        comparison_operator: GREATER_THAN
+        threshold:
+          value:
+            double_value: 0
+        empty_result_state: ERROR
+        notification:
+          notify_on_ok: true
+          subscriptions:
+            - user_email: ${workspace.current_user.userName}
+      schedule:
+        quartz_cron_schedule: "0 30 6 * * ?"
+        timezone_id: America/Edmonton
+        pause_status: ${var.schedule_pause_status}

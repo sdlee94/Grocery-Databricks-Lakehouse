@@ -1,0 +1,404 @@
+{
+  "datasets": [
+    {
+      "name": "files_per_day",
+      "displayName": "POS files per business date",
+      "queryLines": [
+        "SELECT business_date, count_if(file_landed) AS files_landed,\n",
+        "  count_if(NOT file_landed) AS files_missing\n",
+        "FROM grocery_dev.gold.store_daily_files\n",
+        "GROUP BY business_date"
+      ]
+    },
+    {
+      "name": "missing_files",
+      "displayName": "Missing POS files",
+      "queryLines": [
+        "SELECT business_date, store_id\n",
+        "FROM grocery_dev.gold.store_daily_files\n",
+        "WHERE NOT file_landed"
+      ]
+    },
+    {
+      "name": "source_freshness",
+      "displayName": "Latest load per source",
+      "queryLines": [
+        "SELECT 'pos' AS source, count(DISTINCT source_file) AS files, count(*) AS rows_loaded, max(load_ts) AS last_loaded FROM grocery_dev.bronze.pos_sales_raw\n",
+        "UNION ALL SELECT 'shipments', count(DISTINCT source_file), count(*), max(load_ts) FROM grocery_dev.bronze.shipments_raw\n",
+        "UNION ALL SELECT 'deliveries', count(DISTINCT source_file), count(*), max(load_ts) FROM grocery_dev.bronze.deliveries_raw\n",
+        "UNION ALL SELECT 'write_offs', count(DISTINCT source_file), count(*), max(load_ts) FROM grocery_dev.bronze.write_offs_raw\n",
+        "UNION ALL SELECT 'cycle_counts', count(DISTINCT source_file), count(*), max(load_ts) FROM grocery_dev.bronze.cycle_counts_raw\n",
+        "UNION ALL SELECT 'products', count(DISTINCT source_file), count(*), max(load_ts) FROM grocery_dev.bronze.products_raw\n",
+        "UNION ALL SELECT 'stores', count(DISTINCT source_file), count(*), max(load_ts) FROM grocery_dev.bronze.stores_raw"
+      ]
+    },
+    {
+      "name": "rejects",
+      "displayName": "Rejected rows",
+      "queryLines": [
+        "SELECT source, reject_reason, count(*) AS rows_rejected, max(rejected_at) AS last_rejected,\n",
+        "  element_at(split(max(source_file), '/'), -1) AS latest_file\n",
+        "FROM grocery_dev.silver.rejects\n",
+        "GROUP BY ALL"
+      ]
+    },
+    {
+      "name": "expectations",
+      "displayName": "Expectation results, last 7 days",
+      "queryLines": [
+        "SELECT e.dataset, e.name AS expectation,\n",
+        "  sum(e.passed_records) AS passed, sum(e.failed_records) AS failed,\n",
+        "  CAST(100 * sum(e.failed_records) / nullif(sum(e.passed_records) + sum(e.failed_records), 0) AS DECIMAL(5, 2)) AS failed_pct\n",
+        "FROM grocery_dev.ops.grocery_etl_event_log AS l\n",
+        "LATERAL VIEW explode(from_json(l.details:flow_progress.data_quality.expectations,\n",
+        "  'array<struct<name:string,dataset:string,passed_records:bigint,failed_records:bigint>>')) x AS e\n",
+        "WHERE l.event_type = 'flow_progress' AND l.timestamp >= current_timestamp() - INTERVAL 7 DAYS\n",
+        "GROUP BY ALL"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "health",
+      "displayName": "Data health",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "intro",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Data health\n",
+                "Pipeline inputs and quality checks, for the data team. A late POS file shows as missing until it lands.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "files_per_day",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "files_per_day",
+                  "fields": [
+                    {
+                      "name": "business_date",
+                      "expression": "`business_date`"
+                    },
+                    {
+                      "name": "sum(files_missing)",
+                      "expression": "SUM(`files_missing`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "business_date",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Business date"
+                },
+                "y": {
+                  "fieldName": "sum(files_missing)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Missing files"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Missing POS files per business date"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "missing_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "missing_files",
+                  "fields": [
+                    {
+                      "name": "business_date",
+                      "expression": "`business_date`"
+                    },
+                    {
+                      "name": "store_id",
+                      "expression": "`store_id`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "business_date",
+                    "displayName": "Business date"
+                  },
+                  {
+                    "fieldName": "store_id",
+                    "displayName": "Store"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Missing POS files"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "freshness_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "source_freshness",
+                  "fields": [
+                    {
+                      "name": "source",
+                      "expression": "`source`"
+                    },
+                    {
+                      "name": "files",
+                      "expression": "`files`"
+                    },
+                    {
+                      "name": "rows_loaded",
+                      "expression": "`rows_loaded`"
+                    },
+                    {
+                      "name": "last_loaded",
+                      "expression": "`last_loaded`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "source",
+                    "displayName": "Source"
+                  },
+                  {
+                    "fieldName": "files",
+                    "displayName": "Files"
+                  },
+                  {
+                    "fieldName": "rows_loaded",
+                    "displayName": "Rows"
+                  },
+                  {
+                    "fieldName": "last_loaded",
+                    "displayName": "Last loaded"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Latest load per source"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "rejects_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "rejects",
+                  "fields": [
+                    {
+                      "name": "source",
+                      "expression": "`source`"
+                    },
+                    {
+                      "name": "reject_reason",
+                      "expression": "`reject_reason`"
+                    },
+                    {
+                      "name": "rows_rejected",
+                      "expression": "`rows_rejected`"
+                    },
+                    {
+                      "name": "last_rejected",
+                      "expression": "`last_rejected`"
+                    },
+                    {
+                      "name": "latest_file",
+                      "expression": "`latest_file`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "source",
+                    "displayName": "Source"
+                  },
+                  {
+                    "fieldName": "reject_reason",
+                    "displayName": "Reason"
+                  },
+                  {
+                    "fieldName": "rows_rejected",
+                    "displayName": "Rows"
+                  },
+                  {
+                    "fieldName": "last_rejected",
+                    "displayName": "Last rejected"
+                  },
+                  {
+                    "fieldName": "latest_file",
+                    "displayName": "Latest file"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Rejected rows (silver.rejects)"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 8,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "expectations_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "expectations",
+                  "fields": [
+                    {
+                      "name": "dataset",
+                      "expression": "`dataset`"
+                    },
+                    {
+                      "name": "expectation",
+                      "expression": "`expectation`"
+                    },
+                    {
+                      "name": "passed",
+                      "expression": "`passed`"
+                    },
+                    {
+                      "name": "failed",
+                      "expression": "`failed`"
+                    },
+                    {
+                      "name": "failed_pct",
+                      "expression": "`failed_pct`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "dataset",
+                    "displayName": "Table"
+                  },
+                  {
+                    "fieldName": "expectation",
+                    "displayName": "Expectation"
+                  },
+                  {
+                    "fieldName": "passed",
+                    "displayName": "Passed"
+                  },
+                  {
+                    "fieldName": "failed",
+                    "displayName": "Failed"
+                  },
+                  {
+                    "fieldName": "failed_pct",
+                    "displayName": "Failed %"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Expectation results, last 7 days"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 6,
+            "height": 7
+          }
+        }
+      ]
+    }
+  ]
+}

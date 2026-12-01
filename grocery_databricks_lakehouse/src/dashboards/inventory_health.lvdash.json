@@ -1,0 +1,1112 @@
+{
+  "datasets": [
+    {
+      "name": "alert_counts",
+      "displayName": "Alert counts, latest day",
+      "queryLines": [
+        "SELECT s.store_name,\n",
+        "  count_if(a.alert_type = 'OUT_OF_STOCK') AS out_of_stock,\n",
+        "  count_if(a.alert_type = 'LOW') AS low,\n",
+        "  count_if(a.alert_type = 'OVERSTOCK') AS overstock,\n",
+        "  count_if(a.alert_type = 'STALE_COUNT') AS stale_count\n",
+        "FROM grocery_dev.gold.fct_stock_alerts AS a\n",
+        "JOIN grocery_dev.gold.dim_store AS s USING (store_id)\n",
+        "WHERE a.inventory_date = (SELECT max(date) FROM grocery_dev.gold.dim_date WHERE is_complete)\n",
+        "GROUP BY s.store_name"
+      ]
+    },
+    {
+      "name": "latest_alerts",
+      "displayName": "Alerts, latest day",
+      "queryLines": [
+        "SELECT a.inventory_date, s.store_name, s.province, a.sku, p.product_name, a.category,\n",
+        "  a.alert_type, a.metric_value, a.threshold\n",
+        "FROM grocery_dev.gold.fct_stock_alerts AS a\n",
+        "JOIN grocery_dev.gold.dim_store AS s USING (store_id)\n",
+        "JOIN grocery_dev.gold.dim_product AS p USING (sku)\n",
+        "WHERE a.inventory_date = (SELECT max(date) FROM grocery_dev.gold.dim_date WHERE is_complete)"
+      ]
+    },
+    {
+      "name": "alert_trend",
+      "displayName": "Alerts per day",
+      "queryLines": [
+        "SELECT a.inventory_date, s.store_name, a.category, a.alert_type, count(*) AS alerts\n",
+        "FROM grocery_dev.gold.fct_stock_alerts AS a\n",
+        "JOIN grocery_dev.gold.dim_store AS s USING (store_id)\n",
+        "GROUP BY ALL"
+      ]
+    },
+    {
+      "name": "latest_cover",
+      "displayName": "Stock cover by store and category, latest day",
+      "queryLines": [
+        "SELECT s.store_name, f.category,\n",
+        "  count(*) AS skus,\n",
+        "  count_if(f.on_hand <= 0) AS skus_out_of_stock,\n",
+        "  sum(f.on_hand) AS units_on_hand,\n",
+        "  sum(f.in_transit) AS units_in_transit,\n",
+        "  CAST(sum(f.on_hand) / nullif(sum(f.avg_daily_sales_28d), 0) AS DECIMAL(10, 1)) AS days_of_supply\n",
+        "FROM grocery_dev.gold.fct_inventory_daily AS f\n",
+        "JOIN grocery_dev.gold.dim_store AS s USING (store_id)\n",
+        "WHERE f.inventory_date = (SELECT max(date) FROM grocery_dev.gold.dim_date WHERE is_complete)\n",
+        "GROUP BY ALL"
+      ]
+    },
+    {
+      "name": "count_variance",
+      "displayName": "Count variance by count",
+      "queryLines": [
+        "SELECT f.inventory_date AS count_date, s.store_name, s.province, f.category,\n",
+        "  count(*) AS skus_counted,\n",
+        "  count_if(f.count_variance <> 0) AS skus_with_variance,\n",
+        "  sum(f.count_variance) AS variance_units,\n",
+        "  sum(f.count_variance * f.unit_cost) AS variance_cost\n",
+        "FROM grocery_dev.gold.fct_inventory_daily AS f\n",
+        "JOIN grocery_dev.gold.dim_store AS s USING (store_id)\n",
+        "WHERE f.count_variance IS NOT NULL\n",
+        "GROUP BY ALL"
+      ]
+    },
+    {
+      "name": "write_offs",
+      "displayName": "Write-offs per week",
+      "queryLines": [
+        "SELECT date_trunc('WEEK', f.inventory_date) AS week, s.store_name, f.category,\n",
+        "  sum(f.expired_qty) AS expired_units,\n",
+        "  sum(f.damaged_qty) AS damaged_units,\n",
+        "  sum((f.expired_qty + f.damaged_qty) * f.unit_cost) AS write_off_cost\n",
+        "FROM grocery_dev.gold.fct_inventory_daily AS f\n",
+        "JOIN grocery_dev.gold.dim_store AS s USING (store_id)\n",
+        "GROUP BY ALL"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "stores",
+      "displayName": "Stores and categories",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "intro",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Inventory health\n",
+                "Stock alerts and cover on the latest complete day (every source landed), for store managers, merchants and replenishment. You see the stores and categories your group has access to.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "store_filter",
+            "queries": [
+              {
+                "name": "store_alert_counts",
+                "query": {
+                  "datasetName": "alert_counts",
+                  "fields": [
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "store_latest_alerts",
+                "query": {
+                  "datasetName": "latest_alerts",
+                  "fields": [
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "store_alert_trend",
+                "query": {
+                  "datasetName": "alert_trend",
+                  "fields": [
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "store_latest_cover",
+                "query": {
+                  "datasetName": "latest_cover",
+                  "fields": [
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "store_name",
+                    "displayName": "Store",
+                    "queryName": "store_alert_counts"
+                  },
+                  {
+                    "fieldName": "store_name",
+                    "displayName": "Store",
+                    "queryName": "store_latest_alerts"
+                  },
+                  {
+                    "fieldName": "store_name",
+                    "displayName": "Store",
+                    "queryName": "store_alert_trend"
+                  },
+                  {
+                    "fieldName": "store_name",
+                    "displayName": "Store",
+                    "queryName": "store_latest_cover"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Store"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 0,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c_oos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "alert_counts",
+                  "fields": [
+                    {
+                      "name": "sum(out_of_stock)",
+                      "expression": "SUM(`out_of_stock`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(out_of_stock)",
+                  "displayName": "Out of stock"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Out of stock"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_low",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "alert_counts",
+                  "fields": [
+                    {
+                      "name": "sum(low)",
+                      "expression": "SUM(`low`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(low)",
+                  "displayName": "Low (< 2 days of supply)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Low (< 2 days of supply)"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_over",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "alert_counts",
+                  "fields": [
+                    {
+                      "name": "sum(overstock)",
+                      "expression": "SUM(`overstock`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(overstock)",
+                  "displayName": "Overstock"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Overstock"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "alerts_by_category",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "latest_alerts",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "count(*)",
+                      "expression": "COUNT(`*`)"
+                    },
+                    {
+                      "name": "alert_type",
+                      "expression": "`alert_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "category",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "y-reversed"
+                    }
+                  },
+                  "displayName": "Category"
+                },
+                "y": {
+                  "fieldName": "count(*)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Alerts"
+                },
+                "color": {
+                  "fieldName": "alert_type",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Alert type"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Alerts by category, latest complete day"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "alert_trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "alert_trend",
+                  "fields": [
+                    {
+                      "name": "inventory_date",
+                      "expression": "`inventory_date`"
+                    },
+                    {
+                      "name": "sum(alerts)",
+                      "expression": "SUM(`alerts`)"
+                    },
+                    {
+                      "name": "alert_type",
+                      "expression": "`alert_type`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "inventory_date",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Inventory date"
+                },
+                "y": {
+                  "fieldName": "sum(alerts)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Alerts"
+                },
+                "color": {
+                  "fieldName": "alert_type",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Alert type"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Alerts per day"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 5,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "cover_by_category",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "latest_cover",
+                  "fields": [
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "sum(skus_out_of_stock)",
+                      "expression": "SUM(`skus_out_of_stock`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "category",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "y-reversed"
+                    }
+                  },
+                  "displayName": "Category"
+                },
+                "y": {
+                  "fieldName": "sum(skus_out_of_stock)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "SKUs out of stock"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "SKUs out of stock by category, latest complete day"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 11,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "cover_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "latest_cover",
+                  "fields": [
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    },
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "skus",
+                      "expression": "`skus`"
+                    },
+                    {
+                      "name": "skus_out_of_stock",
+                      "expression": "`skus_out_of_stock`"
+                    },
+                    {
+                      "name": "units_on_hand",
+                      "expression": "`units_on_hand`"
+                    },
+                    {
+                      "name": "units_in_transit",
+                      "expression": "`units_in_transit`"
+                    },
+                    {
+                      "name": "days_of_supply",
+                      "expression": "`days_of_supply`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "store_name",
+                    "displayName": "Store"
+                  },
+                  {
+                    "fieldName": "category",
+                    "displayName": "Category"
+                  },
+                  {
+                    "fieldName": "skus",
+                    "displayName": "SKUs"
+                  },
+                  {
+                    "fieldName": "skus_out_of_stock",
+                    "displayName": "Out of stock"
+                  },
+                  {
+                    "fieldName": "units_on_hand",
+                    "displayName": "On hand"
+                  },
+                  {
+                    "fieldName": "units_in_transit",
+                    "displayName": "In transit"
+                  },
+                  {
+                    "fieldName": "days_of_supply",
+                    "displayName": "Days of supply"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Stock cover, latest complete day"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 11,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "alert_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "latest_alerts",
+                  "fields": [
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    },
+                    {
+                      "name": "sku",
+                      "expression": "`sku`"
+                    },
+                    {
+                      "name": "product_name",
+                      "expression": "`product_name`"
+                    },
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "alert_type",
+                      "expression": "`alert_type`"
+                    },
+                    {
+                      "name": "metric_value",
+                      "expression": "`metric_value`"
+                    },
+                    {
+                      "name": "threshold",
+                      "expression": "`threshold`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "store_name",
+                    "displayName": "Store"
+                  },
+                  {
+                    "fieldName": "sku",
+                    "displayName": "SKU"
+                  },
+                  {
+                    "fieldName": "product_name",
+                    "displayName": "Product"
+                  },
+                  {
+                    "fieldName": "category",
+                    "displayName": "Category"
+                  },
+                  {
+                    "fieldName": "alert_type",
+                    "displayName": "Alert"
+                  },
+                  {
+                    "fieldName": "metric_value",
+                    "displayName": "Value"
+                  },
+                  {
+                    "fieldName": "threshold",
+                    "displayName": "Threshold"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Alerts, latest complete day"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 17,
+            "width": 6,
+            "height": 8
+          }
+        }
+      ]
+    },
+    {
+      "name": "shrink",
+      "displayName": "Shrink",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "shrink_intro",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Shrink\n",
+                "Count variance is counted stock minus the stock expected from the previous count; negative means unexplained loss. Write-offs are expired and damaged stock. Cost columns show for finance only.\n"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "shrink_store_filter",
+            "queries": [
+              {
+                "name": "store_count_variance",
+                "query": {
+                  "datasetName": "count_variance",
+                  "fields": [
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "store_write_offs",
+                "query": {
+                  "datasetName": "write_offs",
+                  "fields": [
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "store_name",
+                    "displayName": "Store",
+                    "queryName": "store_count_variance"
+                  },
+                  {
+                    "fieldName": "store_name",
+                    "displayName": "Store",
+                    "queryName": "store_write_offs"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Store"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 0,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "c_variance_cost",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "count_variance",
+                  "fields": [
+                    {
+                      "name": "sum(variance_cost)",
+                      "expression": "SUM(`variance_cost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(variance_cost)",
+                  "displayName": "Count variance at cost"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Count variance at cost"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_writeoff_cost",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "write_offs",
+                  "fields": [
+                    {
+                      "name": "sum(write_off_cost)",
+                      "expression": "SUM(`write_off_cost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(write_off_cost)",
+                  "displayName": "Write-offs at cost"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Write-offs at cost"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "c_expired",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "write_offs",
+                  "fields": [
+                    {
+                      "name": "sum(expired_units)",
+                      "expression": "SUM(`expired_units`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(expired_units)",
+                  "displayName": "Expired units"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Expired units"
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 2,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "variance_by_store",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "count_variance",
+                  "fields": [
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    },
+                    {
+                      "name": "sum(variance_units)",
+                      "expression": "SUM(`variance_units`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "store_name",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Store name"
+                },
+                "y": {
+                  "fieldName": "sum(variance_units)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Variance units"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Count variance by store (units)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "writeoffs_by_week",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "write_offs",
+                  "fields": [
+                    {
+                      "name": "week",
+                      "expression": "`week`"
+                    },
+                    {
+                      "name": "sum(expired_units)",
+                      "expression": "SUM(`expired_units`)"
+                    },
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "week",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Week"
+                },
+                "y": {
+                  "fieldName": "sum(expired_units)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Expired units"
+                },
+                "color": {
+                  "fieldName": "category",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Category"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Expired units per week by category"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 5,
+            "width": 3,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "variance_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "count_variance",
+                  "fields": [
+                    {
+                      "name": "count_date",
+                      "expression": "`count_date`"
+                    },
+                    {
+                      "name": "store_name",
+                      "expression": "`store_name`"
+                    },
+                    {
+                      "name": "category",
+                      "expression": "`category`"
+                    },
+                    {
+                      "name": "skus_counted",
+                      "expression": "`skus_counted`"
+                    },
+                    {
+                      "name": "skus_with_variance",
+                      "expression": "`skus_with_variance`"
+                    },
+                    {
+                      "name": "variance_units",
+                      "expression": "`variance_units`"
+                    },
+                    {
+                      "name": "variance_cost",
+                      "expression": "`variance_cost`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "count_date",
+                    "displayName": "Count date"
+                  },
+                  {
+                    "fieldName": "store_name",
+                    "displayName": "Store"
+                  },
+                  {
+                    "fieldName": "category",
+                    "displayName": "Category"
+                  },
+                  {
+                    "fieldName": "skus_counted",
+                    "displayName": "SKUs counted"
+                  },
+                  {
+                    "fieldName": "skus_with_variance",
+                    "displayName": "With variance"
+                  },
+                  {
+                    "fieldName": "variance_units",
+                    "displayName": "Variance units"
+                  },
+                  {
+                    "fieldName": "variance_cost",
+                    "displayName": "Variance cost"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Counts"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 11,
+            "width": 6,
+            "height": 7
+          }
+        }
+      ]
+    }
+  ]
+}
