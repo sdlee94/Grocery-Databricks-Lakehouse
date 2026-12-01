@@ -5,7 +5,8 @@
 resources:
   pipelines:
     grocery_etl:
-      name: grocery_etl
+      # Pipeline names must be unique in a workspace, and dev and prod share one.
+      name: grocery_etl_${bundle.target}
       catalog: ${resources.catalogs.grocery.name}
       schema: ${resources.schemas.bronze.name}
       serverless: true
