@@ -1,0 +1,25 @@
+# Creates what gold's row filters and column masks depend on (design doc section 7): the access map,
+# the filter and mask functions, and cost column tags. Run it before the pipeline on a new catalog;
+# reruns are safe.
+
+resources:
+  jobs:
+    apply_governance:
+      name: apply_governance
+
+      tasks:
+        - task_key: apply
+          environment_key: default
+          python_wheel_task:
+            package_name: grocery_databricks_lakehouse
+            entry_point: apply_governance
+            parameters:
+              - --catalog
+              - ${var.catalog}
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ../dist/*.whl

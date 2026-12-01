@@ -18,7 +18,16 @@ AS SELECT * FROM VALUES
   ('Household', 2, 21, 3, 63)
   AS t(category, low_days_of_supply, overstock_days_of_supply, overstock_min_excess_units, stale_count_days);
 
-CREATE OR REFRESH MATERIALIZED VIEW ${catalog}.gold.fct_stock_alerts
+CREATE OR REFRESH MATERIALIZED VIEW ${catalog}.gold.fct_stock_alerts (
+  inventory_date DATE COMMENT 'Business day the alert applies to',
+  store_id STRING COMMENT 'Store code, joins to dim_store',
+  sku STRING COMMENT 'Product code, joins to dim_product',
+  category STRING COMMENT 'Product category on that day',
+  alert_type STRING COMMENT 'OUT_OF_STOCK (on-hand <= 0), LOW (days of supply below threshold), OVERSTOCK (days of supply and excess units above threshold) or STALE_COUNT (not counted for too long)',
+  metric_value DECIMAL(10, 1) COMMENT 'Value that triggered the alert: on-hand units, days of supply or days since count',
+  threshold DECIMAL(10, 1) COMMENT 'Threshold it crossed, from alert_threshold'
+)
+WITH ROW FILTER ${catalog}.governance.store_category_filter ON (store_id, category)
 COMMENT 'Stock alerts per store, SKU and day: OUT_OF_STOCK, LOW, OVERSTOCK or STALE_COUNT, with the value that triggered it.'
 CLUSTER BY (store_id, inventory_date)
 AS
@@ -31,12 +40,12 @@ SELECT inventory_date, store_id, sku, category, 'OUT_OF_STOCK' AS alert_type,
   CAST(on_hand AS DECIMAL(10, 1)) AS metric_value, CAST(0 AS DECIMAL(10, 1)) AS threshold
 FROM f WHERE on_hand <= 0
 UNION ALL
-SELECT inventory_date, store_id, sku, category, 'LOW', days_of_supply, low_days_of_supply
+SELECT inventory_date, store_id, sku, category, 'LOW', days_of_supply, CAST(low_days_of_supply AS DECIMAL(10, 1))
 FROM f WHERE on_hand > 0 AND days_of_supply < low_days_of_supply
 UNION ALL
-SELECT inventory_date, store_id, sku, category, 'OVERSTOCK', days_of_supply, overstock_days_of_supply
+SELECT inventory_date, store_id, sku, category, 'OVERSTOCK', days_of_supply, CAST(overstock_days_of_supply AS DECIMAL(10, 1))
 FROM f WHERE days_of_supply > overstock_days_of_supply
   AND on_hand - overstock_days_of_supply * avg_daily_sales_28d >= overstock_min_excess_units
 UNION ALL
-SELECT inventory_date, store_id, sku, category, 'STALE_COUNT', days_since_count, stale_count_days
+SELECT inventory_date, store_id, sku, category, 'STALE_COUNT', CAST(days_since_count AS DECIMAL(10, 1)), CAST(stale_count_days AS DECIMAL(10, 1))
 FROM f WHERE days_since_count > stale_count_days;
