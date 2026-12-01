@@ -7,10 +7,31 @@
 -- sales over the last 28 days (fewer at the start of the history). Category, cost and price are
 -- the product version valid that day.
 
+-- Columns are declared so the cost mask and the store/category row filter can be attached
+-- (governance schema, applied by the apply_governance job). Declared types must match the query exactly.
 CREATE OR REFRESH MATERIALIZED VIEW ${catalog}.gold.fct_inventory_daily (
+  inventory_date DATE COMMENT 'Business day; quantities are end-of-day positions',
+  store_id STRING COMMENT 'Store code, joins to dim_store',
+  sku STRING COMMENT 'Product code, joins to dim_product',
+  category STRING COMMENT 'Product category on that day',
+  on_hand BIGINT COMMENT 'Units on hand at close: quantity at the last count plus net movements since',
+  in_transit BIGINT COMMENT 'Units shipped from the DC but not yet received',
+  sold_qty BIGINT COMMENT 'Units sold that day',
+  received_qty BIGINT COMMENT 'Units received from the DC and suppliers that day',
+  expired_qty BIGINT COMMENT 'Units written off as expired that day',
+  damaged_qty BIGINT COMMENT 'Units written off as damaged that day',
+  counted_qty INT COMMENT 'Units counted that day; NULL when the SKU was not counted',
+  count_variance BIGINT COMMENT 'On count days: counted minus the on-hand expected from the previous count. Negative = unexplained loss',
+  last_count_date DATE COMMENT 'Most recent stock count up to this day',
+  days_since_count INT COMMENT 'Days since last_count_date',
+  avg_daily_sales_28d DECIMAL(10, 2) COMMENT 'Average units sold per day over the last 28 days',
+  days_of_supply DECIMAL(10, 1) COMMENT 'on_hand / avg_daily_sales_28d; NULL when nothing sold',
+  unit_cost DECIMAL(10, 2) COMMENT 'Supplier cost per unit on that day; visible to finance only' MASK ${catalog}.governance.cost_mask,
+  unit_price DECIMAL(10, 2) COMMENT 'Shelf price per unit on that day',
   -- Warn only: negative on-hand means receipts not yet landed or unrecorded sales, for review.
   CONSTRAINT on_hand_not_negative EXPECT (on_hand >= 0)
 )
+WITH ROW FILTER ${catalog}.governance.store_category_filter ON (store_id, category)
 COMMENT 'Inventory per store, SKU and day: on-hand, in-transit, movements, count variance and days of supply.'
 CLUSTER BY (store_id, inventory_date)
 AS

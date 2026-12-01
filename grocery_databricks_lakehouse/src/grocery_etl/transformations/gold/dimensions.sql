@@ -24,7 +24,14 @@ COMMENT 'Stores with their banner, location and size.'
 AS SELECT store_id, store_name, banner, city, province, store_size
 FROM ${catalog}.silver.dim_store;
 
-CREATE OR REFRESH MATERIALIZED VIEW ${catalog}.gold.dim_product
+CREATE OR REFRESH MATERIALIZED VIEW ${catalog}.gold.dim_product (
+  sku STRING COMMENT 'Product code',
+  product_name STRING COMMENT 'Brand, item and size',
+  category STRING COMMENT 'Current product category',
+  shelf_life_days INT COMMENT 'Days a unit can be sold after receipt',
+  unit_cost DECIMAL(10, 2) COMMENT 'Current supplier cost per unit; visible to finance only' MASK ${catalog}.governance.cost_mask,
+  unit_price DECIMAL(10, 2) COMMENT 'Current shelf price per unit'
+)
 COMMENT 'Products with their current category, shelf life, cost and price. Facts carry the values valid on each day.'
 AS SELECT sku, product_name, category, shelf_life_days, unit_cost, unit_price
 FROM ${catalog}.silver.dim_product
