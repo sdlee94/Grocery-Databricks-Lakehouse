@@ -25,6 +25,9 @@ variables:
   schedule_pause_status:
     description: Pause status for SQL alert schedules (the trigger_pause_status preset covers jobs only)
     default: UNPAUSED
+  name_suffix:
+    description: Appended to display names so dev objects are distinguishable from prod in the shared workspace
+    default: ""
 
 targets:
   dev:
@@ -39,6 +42,7 @@ targets:
     variables:
       catalog: grocery_dev
       schedule_pause_status: PAUSED
+      name_suffix: " (dev)"
   prod:
     mode: production
     workspace:

@@ -5,7 +5,7 @@
 resources:
   dashboards:
     inventory_health:
-      display_name: Inventory health
+      display_name: Inventory health${var.name_suffix}
       file_path: ../src/dashboards/inventory_health.lvdash.json
       warehouse_id: ${var.warehouse_id}
       dataset_catalog: ${var.catalog}
@@ -24,7 +24,7 @@ resources:
 
     # Reads bronze, silver and the pipeline event log, so it is for the data team only.
     data_health:
-      display_name: Data health
+      display_name: Data health${var.name_suffix}
       file_path: ../src/dashboards/data_health.lvdash.json
       warehouse_id: ${var.warehouse_id}
       dataset_catalog: ${var.catalog}
