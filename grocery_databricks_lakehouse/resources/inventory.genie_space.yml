@@ -1,0 +1,100 @@
+# Genie space over the gold star schema (design doc section 10). Answers run as the asking user,
+# so gold row filters and the cost mask apply. Column comments in the gold SQL describe each field.
+# The API requires list items sorted by id.
+
+resources:
+  genie_spaces:
+    inventory:
+      title: Northfield inventory
+      description: Ask about stock levels, stock alerts, write-offs and count variances by store, category and SKU.
+      warehouse_id: ${var.warehouse_id}
+      permissions:
+        - group_name: data_engineers
+          level: CAN_MANAGE
+        - group_name: store_managers
+          level: CAN_RUN
+        - group_name: merchants
+          level: CAN_RUN
+        - group_name: replenishment_analysts
+          level: CAN_RUN
+        - group_name: finance
+          level: CAN_RUN
+      serialized_space:
+        version: 2
+        config:
+          sample_questions:
+            - id: 173eb3722a1f56c7b14501c70c8cb0ae
+              question:
+                - "How many products are out of stock today by category?"
+            - id: 3074b1ecfd6e56c39a69fb3e5358828b
+              question:
+                - "Which stores have the largest count variances?"
+            - id: 3d44739a4d7d5ed7aeaeb7f9475ea9ae
+              question:
+                - "What were expired write-offs by category last week?"
+            - id: 972cb8305134591cb4c0999bd1549364
+              question:
+                - "Which stores are below 2 days of supply on dairy?"
+            - id: f96d018a4f6d5caba1265836b6e9cab0
+              question:
+                - "Which SKUs were overstocked in Alberta last week?"
+        data_sources:
+          tables:
+            - identifier: ${var.catalog}.gold.alert_threshold
+            - identifier: ${var.catalog}.gold.dim_date
+            - identifier: ${var.catalog}.gold.dim_product
+            - identifier: ${var.catalog}.gold.dim_store
+            - identifier: ${var.catalog}.gold.fct_inventory_daily
+            - identifier: ${var.catalog}.gold.fct_stock_alerts
+        instructions:
+          text_instructions:
+            - id: f535dacc30345a038c3a94990fbd50df
+              content:
+                - "Northfield is a grocery chain with 25 stores in BC, AB, SK and MB (province codes in dim_store.province).\n"
+                - "fct_inventory_daily has one row per store, SKU and day; quantities are end-of-day positions.\n"
+                - "'Today' or 'current' means the latest complete day: (SELECT max(date) FROM dim_date WHERE is_complete), not the calendar date and not the latest inventory_date, whose supplier deliveries may not have landed yet. 'Last week' means the 7 days ending on that date, with both bounds: inventory_date BETWEEN date_sub(latest, 6) AND latest. Never leave the end open: later days exist but are incomplete.\n"
+                - "A date without a year means the most recent such date within dim_date (the data covers only the dates in dim_date). A question about a specific past date filters inventory_date to that date; the latest-complete-day rule applies only to 'today', 'current' and 'last week'.\n"
+                - "on_hand and in_transit are stock levels: never sum them across days. Use the latest day, or average them. sold_qty, received_qty, expired_qty and damaged_qty are daily flows and can be summed.\n"
+                - "days_of_supply = on_hand / avg_daily_sales_28d. For a store or category, compute sum(on_hand) / sum(avg_daily_sales_28d) rather than averaging SKU values. It overstates cover for SKUs that keep selling out, because stock-outs lower their sales average.\n"
+                - "count_variance is only set on count days: counted minus the stock expected from the previous count. Negative means unexplained loss (shrink).\n"
+                - "Stock alerts are in fct_stock_alerts: OUT_OF_STOCK (on_hand <= 0), LOW (days of supply below threshold), OVERSTOCK (days of supply above threshold and at least 3 excess units) and STALE_COUNT (not counted for too long). Per-category thresholds are in alert_threshold.\n"
+                - "Query unit_cost like any other column. The column mask returns NULL for users outside finance, so only when a cost result comes back NULL, say that cost is visible to finance only.\n"
+                - "Join facts to dim_store on store_id, to dim_product on sku and to dim_date on inventory_date = date. Facts already carry the category valid on each day; dim_product holds current values."
+          example_question_sqls:
+            - id: 7accb2330e6d53d8831d863ac1d49188
+              question:
+                - "Which SKUs were overstocked in Alberta last week?"
+              sql:
+                - "SELECT a.sku, p.product_name, count(DISTINCT a.store_id) AS stores, count(*) AS overstock_store_days\n"
+                - "FROM ${var.catalog}.gold.fct_stock_alerts AS a\n"
+                - "JOIN ${var.catalog}.gold.dim_store AS s USING (store_id)\n"
+                - "JOIN ${var.catalog}.gold.dim_product AS p USING (sku)\n"
+                - "WHERE a.alert_type = 'OVERSTOCK'\n"
+                - "  AND s.province = 'AB'\n"
+                - "  AND a.inventory_date BETWEEN date_sub((SELECT max(date) FROM ${var.catalog}.gold.dim_date WHERE is_complete), 6)\n"
+                - "    AND (SELECT max(date) FROM ${var.catalog}.gold.dim_date WHERE is_complete)\n"
+                - "GROUP BY a.sku, p.product_name\n"
+                - "ORDER BY overstock_store_days DESC"
+            - id: a941e059039e55f8a7af5a39ebbdccaf
+              question:
+                - "Which stores have the largest count variances?"
+              sql:
+                - "SELECT s.store_name, sum(f.count_variance) AS variance_units, count_if(f.count_variance <> 0) AS skus_with_variance\n"
+                - "FROM ${var.catalog}.gold.fct_inventory_daily AS f\n"
+                - "JOIN ${var.catalog}.gold.dim_store AS s USING (store_id)\n"
+                - "WHERE f.count_variance IS NOT NULL\n"
+                - "GROUP BY s.store_name\n"
+                - "ORDER BY abs(sum(f.count_variance)) DESC"
+            - id: f51a51e98bdb5330b6519552d5c6f684
+              question:
+                - "Which stores are below 2 days of supply on dairy?"
+              sql:
+                - "SELECT s.store_name,\n"
+                - "  CAST(sum(f.on_hand) / nullif(sum(f.avg_daily_sales_28d), 0) AS DECIMAL(10, 1)) AS dairy_days_of_supply\n"
+                - "FROM ${var.catalog}.gold.fct_inventory_daily AS f\n"
+                - "JOIN ${var.catalog}.gold.dim_store AS s USING (store_id)\n"
+                - "WHERE f.inventory_date = (SELECT max(date) FROM ${var.catalog}.gold.dim_date WHERE is_complete)\n"
+                - "  AND f.category = 'Dairy'\n"
+                - "GROUP BY s.store_name\n"
+                - "HAVING dairy_days_of_supply < 2\n"
+                - "ORDER BY dairy_days_of_supply"
