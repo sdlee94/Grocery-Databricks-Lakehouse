@@ -33,7 +33,9 @@ def simulated_anomalies(days: int) -> list[dict]:
 
 
 def read_tree(root: Path) -> dict[str, bytes]:
-    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    """Every landing file by relative path, excluding the saved simulation state."""
+    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*"))
+            if p.is_file() and main.STATE_DIR not in p.parts}
 
 
 def read_csvs(root: Path, folder: str) -> list[dict]:
@@ -200,7 +202,51 @@ def test_rerun_never_rewrites_landed_files_and_leaves_no_temp_files(backfill):
     generate(backfill, "--days", str(DAYS))
 
     assert landed.read_text() == "already ingested\n"
-    assert not list(backfill.rglob("_*"))
+    assert not list(backfill.rglob("_*.tmp"))
+
+
+def test_next_days_resumes_from_saved_state_without_replaying(backfill):
+    # A replay would rewrite this deleted early file; resuming from saved state never revisits day 1.
+    early = backfill / "pos" / f"pos_{START.isoformat()}_S001.csv"
+    early.unlink()
+
+    generate(backfill, "--next-days", "1")
+
+    assert not early.exists()
+    assert (backfill / "pos" / f"pos_{START + timedelta(days=DAYS)}_S001.csv").exists()
+
+
+def test_next_days_without_saved_state_replays_once_then_saves_it(tmp_path):
+    generate(tmp_path / "incremental", "--days", str(DAYS))
+    for state in (tmp_path / "incremental" / main.STATE_DIR).iterdir():
+        state.unlink()
+    generate(tmp_path / "incremental", "--next-days", "2")
+    generate(tmp_path / "backfill", "--days", str(DAYS + 2))
+
+    assert read_tree(tmp_path / "incremental") == read_tree(tmp_path / "backfill")
+    assert (tmp_path / "incremental" / main.STATE_DIR / f"simulation_{START + timedelta(days=DAYS + 1)}.pkl").exists()
+
+
+def test_state_behind_the_landed_files_catches_up_before_the_next_day(tmp_path):
+    generate(tmp_path / "incremental", "--days", str(DAYS))
+    generate(tmp_path / "incremental", "--next-days", "1")
+    (tmp_path / "incremental" / main.STATE_DIR / f"simulation_{START + timedelta(days=DAYS)}.pkl").unlink()
+    generate(tmp_path / "incremental", "--next-days", "1")  # state says day 14; files reach day 15
+    generate(tmp_path / "backfill", "--days", str(DAYS + 2))
+    assert read_tree(tmp_path / "incremental") == read_tree(tmp_path / "backfill")
+
+
+def test_only_the_latest_states_are_kept(backfill):
+    for _ in range(main.KEEP_STATES + 1):
+        generate(backfill, "--next-days", "1")
+    assert len(list((backfill / main.STATE_DIR).glob("simulation_*.pkl"))) == main.KEEP_STATES
+
+
+def test_state_saved_with_different_settings_is_ignored(backfill, capsys):
+    sys.argv = ["generate", "--output-dir", str(backfill), "--stores", str(STORES), "--skus", str(SKUS + 1),
+                "--seed", str(SEED), "--next-days", "1"]
+    main.main()
+    assert "No usable saved state" in capsys.readouterr().out
 
 
 def test_next_days_without_a_backfill_fails(tmp_path):
