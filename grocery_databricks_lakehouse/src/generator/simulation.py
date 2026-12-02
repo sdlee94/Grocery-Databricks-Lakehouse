@@ -8,8 +8,8 @@ DC shipments in transit. Each day, in order:
   4. ship from the DC for SKUs below their reorder point, arriving in 1-3 days
   5. on count days, count one rotating category per store at close
 
-Every run replays from start_date, so the state on any day is the same however the days
-are batched into runs. Each file is emitted on the day it lands: usually its business date,
+Random draws are seeded by (seed, purpose, store, day), never by a shared stream, so a simulation
+saved after one run and resumed in the next produces the same days as one long run. Each file is emitted on the day it lands: usually its business date,
 later for the late-file and out-of-order anomalies, and at the end of a deliveries batch.
 """
 
@@ -88,7 +88,7 @@ def take(lots: list[list], qty: int) -> int:
 
 
 class Simulation:
-    """One replay from start_date. Call run() once per instance."""
+    """The simulation from start_date. run() continues from next_day, so an instance can be saved and resumed."""
 
     def __init__(self, stores: list[dict], products: list[dict], start_date: date, seed: int):
         self.stores = stores
@@ -111,20 +111,24 @@ class Simulation:
         self.delivery_batch_start = start_date
         self.anomalies: list[dict] = []  # every anomaly applied, for tests and silver checks
         self.units: Counter = Counter()  # demanded, sold, expired and damaged units, for realism checks
+        self.next_day = start_date  # first day not yet simulated
 
     def run(self, end_date: date) -> Iterator[tuple[date, list[LandingFile]]]:
-        """Yield (day, files landing that day) from start_date to end_date. Day-0 files come with the first day."""
+        """Yield (day, files landing that day) from next_day to end_date. Day-0 files come with the first day."""
+        while self.next_day <= end_date:
+            day = self.next_day
+            opening = self.opening_files() if day == self.start else []
+            self.simulate_day(day)
+            self.next_day = day + timedelta(days=1)
+            yield day, opening + self.landing.pop(day, [])
+
+    def opening_files(self) -> list[LandingFile]:
         day0 = self.start - timedelta(days=1)
-        opening = [
+        return [
             LandingFile(f"products/products_{day0}.parquet", self.product_extract(self.products, day0)),
             LandingFile(f"stores/stores_{day0}.parquet", [{**s, "extract_date": day0} for s in self.stores]),
             LandingFile(f"cycle_counts/cycle_count_{day0}.csv", self.open_stock(day0)),
         ]
-        day = self.start
-        while day <= end_date:
-            self.simulate_day(day)
-            yield day, (opening if day == self.start else []) + self.landing.pop(day, [])
-            day += timedelta(days=1)
 
     def open_stock(self, count_date: date) -> list[dict]:
         """Set reorder policies and opening stock; return the day-0 full count."""

@@ -6,7 +6,7 @@
 # Paused in dev by the trigger_pause_status preset. In prod the POS file-arrival job is paused, so
 # this is the only thing that refreshes the pipeline.
 #
-# next_days=1 adds one day after the latest landed POS file. After a missed night, catch up with
+# next_days=1 adds one day after the last simulated day. After a missed night, catch up with
 # `databricks bundle run generate_data --params next_days=N` before the next run.
 
 resources:

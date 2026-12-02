@@ -1,6 +1,6 @@
-# Northfield Grocery Inventory Lakehouse
+# Grocery Inventory Lakehouse On Databricks
 
-An end-to-end inventory lakehouse on Databricks Free Edition for a fictional Western Canadian grocery chain. It runs 25 stores and 2,000 SKUs over a year of synthetic data. Every night it turns point-of-sale, shipment, delivery, write-off and stock-count files into a daily on-hand position for each store and SKU, then flags out-of-stocks, low stock, overstock and stale counts. Row filters and column masks decide who sees which rows and costs. Results reach users through dashboards, a Genie space for plain-English questions, and a missing-file alert. The whole build is deployed from Git with Declarative Automation Bundles.
+An end-to-end inventory lakehouse on Databricks Free Edition for a fictional grocery chain called Northfield. It runs 25 stores and 2,000 SKUs over a year of synthetic data. Every night it turns point-of-sale, shipment, delivery, write-off and stock-count files into a daily on-hand position for each store and SKU, then flags out-of-stocks, low stock, overstock and stale counts. Row filters and column masks decide who sees which rows and costs. Results reach users through dashboards, a Genie space for plain-English questions, and a missing-file alert. The whole build is deployed from Git with Declarative Automation Bundles.
 
 ## What it demonstrates
 
@@ -110,5 +110,5 @@ In dev, merging to `main` deploys automatically through GitHub Actions. Dev sche
 
 ## Notes
 
-- All data is synthetic. The generator replays a seeded stock simulation from the start date, so reruns and incremental days produce identical files.
+- All data is synthetic, from a seeded day-by-day stock simulation. Each run saves the simulation's state in the landing volume (`_state/`) and the next run resumes from it, so a nightly batch takes seconds however long the history. Deleting `_state/` makes the next run replay from the start date once.
 - The deploying identity must be in `data_engineers`. The alerts table is built from the row-filtered fact, so a runner with partial visibility would build alerts from only its own rows.

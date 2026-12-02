@@ -2,16 +2,21 @@
 
 Two modes:
   backfill:   --start-date/--days simulates that window (default 14 days from 2025-11-19).
-  next batch: --next-days N simulates the N days after the latest POS file already landed.
+  next batch: --next-days N simulates the N days after the last simulated day.
 
-Both replay the simulation from --start-date and write only files that have landed by the
-last simulated day. Landed files are immutable: existing files are skipped, so a rerun after
-a failure only fills in what is missing, and a late file appears in the run that reaches its
-landing day.
+Each run saves the simulation's state to _state/ in the output folder after its files are
+written, and a next batch resumes from the latest saved state instead of replaying from
+--start-date, so its run time doesn't grow with history. Without usable state (a volume from
+before state was saved, or different settings) it replays from --start-date once.
+
+Only files that have landed by the last simulated day are written. Landed files are immutable:
+existing files are skipped, so a rerun after a failure only fills in what is missing, and a late
+file appears in the run that reaches its landing day.
 """
 
 import argparse
 import csv
+import pickle
 from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
@@ -43,6 +48,10 @@ STORE_SCHEMA = pa.schema([
 ])
 
 PARQUET_SCHEMAS = {"products": PRODUCT_SCHEMA, "stores": STORE_SCHEMA}
+
+# Saved simulation state, under the output folder. Bronze reads only the per-source folders.
+STATE_DIR = "_state"
+KEEP_STATES = 3  # older ones are deleted; deleting all of them forces a full replay on the next batch
 
 # Explicit columns so a day with no rows (e.g. no write-offs) still lands a header-only file.
 CSV_COLUMNS = {
@@ -95,6 +104,43 @@ def latest_pos_date(pos_dir: Path) -> date | None:
     return max(dates, default=None)
 
 
+def land(simulation: Simulation, end_day: date, out: Path) -> tuple[int, int]:
+    """Simulate up to end_day and write each new landing file. Returns (written, skipped)."""
+    written = skipped = 0
+    for _, files in simulation.run(end_day):
+        for file in files:
+            if write_once(out / file.path, lambda p, file=file: write_landing_file(file, p)):
+                written += 1
+            else:
+                skipped += 1
+    return written, skipped
+
+
+def save_state(simulation: Simulation, state_dir: Path) -> None:
+    """Save the simulation as simulation_<last simulated day>.pkl and keep the latest KEEP_STATES.
+
+    Called after the run's files are written: if a run fails first, the next one resumes from the
+    previous state and rewrites nothing that already landed.
+    """
+    last_day = simulation.next_day - timedelta(days=1)
+    write_once(state_dir / f"simulation_{last_day}.pkl", lambda p: p.write_bytes(pickle.dumps(simulation)))
+    for old in sorted(state_dir.glob("simulation_*.pkl"))[:-KEEP_STATES]:
+        old.unlink()
+
+
+def load_state(state_dir: Path, args: argparse.Namespace) -> Simulation | None:
+    """The latest saved simulation, or None if there is none or it was run with different settings."""
+    paths = sorted(state_dir.glob("simulation_*.pkl"))
+    if not paths:
+        return None
+    simulation = pickle.loads(paths[-1].read_bytes())
+    saved = (simulation.start, simulation.seed, len(simulation.stores), len(simulation.products))
+    if saved != (args.start_date, args.seed, args.stores, args.skus):
+        print(f"Ignoring {paths[-1].name}: saved with different settings {saved}")
+        return None
+    return simulation
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output-dir", required=True, help="e.g. /Volumes/grocery_dev/bronze/landing")
@@ -109,28 +155,35 @@ def main() -> None:
     args = parser.parse_args()
 
     out = Path(args.output_dir)
+    state_dir = out / STATE_DIR
+
+    def new_simulation() -> Simulation:
+        stores = data.build_stores(args.stores, args.seed)
+        products = data.build_products(args.skus, args.seed)
+        return Simulation(stores, products, args.start_date, args.seed)
 
     if args.next_days > 0:
         latest = latest_pos_date(out / "pos")
         if latest is None:
             parser.error(f"--next-days needs existing POS files in {out / 'pos'}; run a backfill first")
-        first_day, end_day = latest + timedelta(days=1), latest + timedelta(days=args.next_days)
+        simulation = load_state(state_dir, args)
+        if simulation is None:
+            print(f"No usable saved state: replaying {args.start_date} to {latest}")
+            simulation = new_simulation()
+        if simulation.next_day <= latest:
+            # Files landed past the saved state (e.g. by a run that saved none): catch up to them first.
+            written, skipped = land(simulation, latest, out)
+            print(f"Caught up to {latest}: wrote {written} missing files, skipped {skipped} existing")
+        first_day = simulation.next_day
+        end_day = first_day + timedelta(days=args.next_days - 1)
     else:
+        simulation = new_simulation()
         first_day, end_day = args.start_date, args.start_date + timedelta(days=args.days - 1)
 
-    stores = data.build_stores(args.stores, args.seed)
-    products = data.build_products(args.skus, args.seed)
-    simulation = Simulation(stores, products, args.start_date, args.seed)
+    written, skipped = land(simulation, end_day, out)
+    save_state(simulation, state_dir)
 
-    written = skipped = 0
-    for _, files in simulation.run(end_day):
-        for file in files:
-            if write_once(out / file.path, lambda p, file=file: write_landing_file(file, p)):
-                written += 1
-            else:
-                skipped += 1
-
-    print(f"Simulated {args.start_date} to {end_day}: wrote {written} files, skipped {skipped} existing, in {out}")
+    print(f"Simulated {first_day} to {end_day}: wrote {written} files, skipped {skipped} existing, in {out}")
     for a in simulation.anomalies:
         if a["day"] >= first_day:
             print(f"  anomaly {a['day']} {a['anomaly']} {a['store_id']}: {a['detail']}")

@@ -1,7 +1,8 @@
 # Writes synthetic source files into the landing volume (day-1 plan step 3).
 # Backfill (default): next_days=0 generates `days` days from the simulation start.
 # Incremental batch:  databricks bundle run generate_data --params next_days=1
-#                     generates the day after the latest landed POS file.
+#                     generates the day after the last simulated day, resuming from the
+#                     state saved in _state/ by the previous run.
 # Existing files are never rewritten.
 
 resources:
