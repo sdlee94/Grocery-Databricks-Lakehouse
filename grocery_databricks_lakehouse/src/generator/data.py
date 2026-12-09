@@ -12,9 +12,20 @@ CENTS = Decimal("0.01")
 AVG_UNITS_PER_TXN = 5  # ~3.5 lines x ~1.4 units per line; used to size stock levels
 
 STORE_LOCATIONS = [
-    ("Vancouver", "BC"), ("Surrey", "BC"), ("Burnaby", "BC"), ("Victoria", "BC"), ("Kelowna", "BC"),
-    ("Kamloops", "BC"), ("Calgary", "AB"), ("Edmonton", "AB"), ("Red Deer", "AB"), ("Lethbridge", "AB"),
-    ("Saskatoon", "SK"), ("Regina", "SK"), ("Winnipeg", "MB"), ("Brandon", "MB"),
+    ("Vancouver", "BC"),
+    ("Surrey", "BC"),
+    ("Burnaby", "BC"),
+    ("Victoria", "BC"),
+    ("Kelowna", "BC"),
+    ("Kamloops", "BC"),
+    ("Calgary", "AB"),
+    ("Edmonton", "AB"),
+    ("Red Deer", "AB"),
+    ("Lethbridge", "AB"),
+    ("Saskatoon", "SK"),
+    ("Regina", "SK"),
+    ("Winnipeg", "MB"),
+    ("Brandon", "MB"),
 ]
 BANNERS = ["Northfield Market", "Northfield Express", "Northfield Fresh"]
 STORE_SIZES = {"small": 240, "medium": 450, "large": 750}  # average transactions per day
@@ -31,10 +42,26 @@ CATEGORIES = {
     "Household": (730, 1.50, 12.00, ["Paper Towels", "Dish Soap", "Laundry Detergent", "Garbage Bags"]),
 }
 # Share of SKUs and of units sold per category (%): perishables are fewer SKUs that each sell faster.
-CATEGORY_SKU_SHARE = {"Produce": 8, "Dairy": 10, "Bakery": 5, "Meat": 6, "Frozen": 14, "Pantry": 32,
-                      "Beverages": 15, "Household": 10}
-CATEGORY_UNIT_SHARE = {"Produce": 16, "Dairy": 16, "Bakery": 7, "Meat": 9, "Frozen": 10, "Pantry": 22,
-                       "Beverages": 12, "Household": 8}
+CATEGORY_SKU_SHARE = {
+    "Produce": 8,
+    "Dairy": 10,
+    "Bakery": 5,
+    "Meat": 6,
+    "Frozen": 14,
+    "Pantry": 32,
+    "Beverages": 15,
+    "Household": 10,
+}
+CATEGORY_UNIT_SHARE = {
+    "Produce": 16,
+    "Dairy": 16,
+    "Bakery": 7,
+    "Meat": 9,
+    "Frozen": 10,
+    "Pantry": 22,
+    "Beverages": 12,
+    "Household": 8,
+}
 BRANDS = ["Northfield", "Prairie Gold", "Coastline", "Harvest Valley", "Maple Ridge"]
 SIZES = ["Small", "Regular", "Large", "Family Size"]
 
@@ -45,14 +72,16 @@ def build_stores(n_stores: int, seed: int) -> list[dict]:
     for i in range(1, n_stores + 1):
         city, province = rng.choice(STORE_LOCATIONS)
         banner = rng.choice(BANNERS)
-        stores.append({
-            "store_id": f"S{i:03d}",
-            "store_name": f"{banner} {city} #{i}",
-            "banner": banner,
-            "city": city,
-            "province": province,
-            "store_size": rng.choice(list(STORE_SIZES)),
-        })
+        stores.append(
+            {
+                "store_id": f"S{i:03d}",
+                "store_name": f"{banner} {city} #{i}",
+                "banner": banner,
+                "city": city,
+                "province": province,
+                "store_size": rng.choice(list(STORE_SIZES)),
+            }
+        )
     return stores
 
 
@@ -64,14 +93,16 @@ def build_products(n_skus: int, seed: int) -> list[dict]:
         shelf_life_days, min_cost, max_cost, items = CATEGORIES[category]
         unit_cost = Decimal(str(rng.uniform(min_cost, max_cost))).quantize(CENTS)
         markup = Decimal(str(rng.uniform(1.2, 1.6)))
-        products.append({
-            "sku": f"SKU{i:05d}",
-            "product_name": f"{rng.choice(BRANDS)} {rng.choice(items)} {rng.choice(SIZES)}",
-            "category": category,
-            "shelf_life_days": shelf_life_days,
-            "unit_cost": unit_cost,
-            "unit_price": (unit_cost * markup).quantize(CENTS),
-        })
+        products.append(
+            {
+                "sku": f"SKU{i:05d}",
+                "product_name": f"{rng.choice(BRANDS)} {rng.choice(items)} {rng.choice(SIZES)}",
+                "category": category,
+                "shelf_life_days": shelf_life_days,
+                "unit_cost": unit_cost,
+                "unit_price": (unit_cost * markup).quantize(CENTS),
+            }
+        )
     return products
 
 

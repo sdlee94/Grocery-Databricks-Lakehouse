@@ -27,25 +27,29 @@ import pyarrow.parquet as pq
 from generator import data
 from generator.simulation import LandingFile, Simulation
 
-PRODUCT_SCHEMA = pa.schema([
-    ("sku", pa.string()),
-    ("product_name", pa.string()),
-    ("category", pa.string()),
-    ("shelf_life_days", pa.int32()),
-    ("unit_cost", pa.decimal128(10, 2)),
-    ("unit_price", pa.decimal128(10, 2)),
-    ("extract_date", pa.date32()),
-])
+PRODUCT_SCHEMA = pa.schema(
+    [
+        ("sku", pa.string()),
+        ("product_name", pa.string()),
+        ("category", pa.string()),
+        ("shelf_life_days", pa.int32()),
+        ("unit_cost", pa.decimal128(10, 2)),
+        ("unit_price", pa.decimal128(10, 2)),
+        ("extract_date", pa.date32()),
+    ]
+)
 
-STORE_SCHEMA = pa.schema([
-    ("store_id", pa.string()),
-    ("store_name", pa.string()),
-    ("banner", pa.string()),
-    ("city", pa.string()),
-    ("province", pa.string()),
-    ("store_size", pa.string()),
-    ("extract_date", pa.date32()),
-])
+STORE_SCHEMA = pa.schema(
+    [
+        ("store_id", pa.string()),
+        ("store_name", pa.string()),
+        ("banner", pa.string()),
+        ("city", pa.string()),
+        ("province", pa.string()),
+        ("store_size", pa.string()),
+        ("extract_date", pa.date32()),
+    ]
+)
 
 PARQUET_SCHEMAS = {"products": PRODUCT_SCHEMA, "stores": STORE_SCHEMA}
 
@@ -56,8 +60,17 @@ KEEP_STATES = 3  # older ones are deleted; deleting all of them forces a full re
 # Explicit columns so a day with no rows (e.g. no write-offs) still lands a header-only file.
 CSV_COLUMNS = {
     "pos": ["transaction_id", "line_number", "store_id", "sku", "quantity", "unit_price", "sold_at"],
-    "shipments": ["shipment_id", "line_number", "store_id", "sku", "quantity", "event_type",
-                  "event_date", "ship_date", "received_date"],
+    "shipments": [
+        "shipment_id",
+        "line_number",
+        "store_id",
+        "sku",
+        "quantity",
+        "event_type",
+        "event_date",
+        "ship_date",
+        "received_date",
+    ],
     "deliveries": ["delivery_id", "store_id", "sku", "quantity", "delivered_date", "supplier"],
     "write_offs": ["store_id", "sku", "quantity", "reason", "write_off_date"],
     "cycle_counts": ["count_date", "store_id", "sku", "counted_qty", "count_type"],
@@ -144,11 +157,16 @@ def load_state(state_dir: Path, args: argparse.Namespace) -> Simulation | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output-dir", required=True, help="e.g. /Volumes/grocery_dev/bronze/landing")
-    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2025, 11, 19),
-                        help="first day of the simulation")
+    parser.add_argument(
+        "--start-date", type=date.fromisoformat, default=date(2025, 11, 19), help="first day of the simulation"
+    )
     parser.add_argument("--days", type=int, default=14, help="backfill length from --start-date")
-    parser.add_argument("--next-days", type=int, default=0,
-                        help="if > 0, generate this many days after the latest landed POS file instead of a backfill")
+    parser.add_argument(
+        "--next-days",
+        type=int,
+        default=0,
+        help="if > 0, generate this many days after the latest landed POS file instead of a backfill",
+    )
     parser.add_argument("--stores", type=int, default=25)
     parser.add_argument("--skus", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=42)
