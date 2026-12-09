@@ -1,11 +1,11 @@
-# Creates what gold's row filters and column masks depend on (design doc section 7): the access map,
+# Creates what gold's row filters and column masks depend on (docs/design.md section 7): the access map,
 # the filter and mask functions, and cost column tags. Run it before the pipeline on a new catalog;
 # reruns are safe.
 
 resources:
   jobs:
     apply_governance:
-      name: apply_governance
+      name: apply_governance_${bundle.target}
 
       tasks:
         - task_key: apply

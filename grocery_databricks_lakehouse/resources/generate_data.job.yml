@@ -1,20 +1,24 @@
-# Writes synthetic source files into the landing volume (day-1 plan step 3).
+# Writes synthetic source files into the landing volume.
 # Backfill (default): next_days=0 generates `days` days from the simulation start.
 # Incremental batch:  databricks bundle run generate_data --params next_days=1
 #                     generates the day after the last simulated day, resuming from the
 #                     state saved in _state/ by the previous run.
+# Catch-up batch:     --params until_before=YYYY-MM-DD generates every day after the last simulated
+#                     day up to the day before that date. The nightly job passes its run date.
 # Existing files are never rewritten.
 
 resources:
   jobs:
     generate_data:
-      name: generate_data
+      name: generate_data_${bundle.target}
 
       parameters:
         - name: days
           default: "14"
         - name: next_days
           default: "0"
+        - name: until_before
+          default: ""
 
       tasks:
         - task_key: generate
@@ -29,6 +33,8 @@ resources:
               - "{{job.parameters.days}}"
               - --next-days
               - "{{job.parameters.next_days}}"
+              - --until-before
+              - "{{job.parameters.until_before}}"
               - --seed
               - "42"
 

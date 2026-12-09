@@ -1,4 +1,4 @@
-# AI/BI dashboards (design doc section 10). Layouts live in src/dashboards/*.lvdash.json.
+# AI/BI dashboards (docs/design.md section 10). Layouts live in src/dashboards/*.lvdash.json.
 # Queries run with each viewer's credentials (embed_credentials: false), so gold row filters and
 # the cost mask apply per viewer. dataset_catalog points the datasets at this target's catalog.
 

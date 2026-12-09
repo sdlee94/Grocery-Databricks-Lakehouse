@@ -1,8 +1,11 @@
 """Write synthetic grocery source files into the landing volume, one folder per source.
 
-Two modes:
+Three modes:
   backfill:   --start-date/--days simulates that window (default 14 days from 2025-11-19).
   next batch: --next-days N simulates the N days after the last simulated day.
+  catch-up:   --until-before DATE simulates every day after the last simulated day up to the day
+              before DATE. The nightly job passes its run date, so it lands through yesterday and a
+              missed night is filled in by the next run. Already up to date is not an error.
 
 Each run saves the simulation's state to _state/ in the output folder after its files are
 written, and a next batch resumes from the latest saved state instead of replaying from
@@ -27,25 +30,29 @@ import pyarrow.parquet as pq
 from generator import data
 from generator.simulation import LandingFile, Simulation
 
-PRODUCT_SCHEMA = pa.schema([
-    ("sku", pa.string()),
-    ("product_name", pa.string()),
-    ("category", pa.string()),
-    ("shelf_life_days", pa.int32()),
-    ("unit_cost", pa.decimal128(10, 2)),
-    ("unit_price", pa.decimal128(10, 2)),
-    ("extract_date", pa.date32()),
-])
+PRODUCT_SCHEMA = pa.schema(
+    [
+        ("sku", pa.string()),
+        ("product_name", pa.string()),
+        ("category", pa.string()),
+        ("shelf_life_days", pa.int32()),
+        ("unit_cost", pa.decimal128(10, 2)),
+        ("unit_price", pa.decimal128(10, 2)),
+        ("extract_date", pa.date32()),
+    ]
+)
 
-STORE_SCHEMA = pa.schema([
-    ("store_id", pa.string()),
-    ("store_name", pa.string()),
-    ("banner", pa.string()),
-    ("city", pa.string()),
-    ("province", pa.string()),
-    ("store_size", pa.string()),
-    ("extract_date", pa.date32()),
-])
+STORE_SCHEMA = pa.schema(
+    [
+        ("store_id", pa.string()),
+        ("store_name", pa.string()),
+        ("banner", pa.string()),
+        ("city", pa.string()),
+        ("province", pa.string()),
+        ("store_size", pa.string()),
+        ("extract_date", pa.date32()),
+    ]
+)
 
 PARQUET_SCHEMAS = {"products": PRODUCT_SCHEMA, "stores": STORE_SCHEMA}
 
@@ -56,8 +63,17 @@ KEEP_STATES = 3  # older ones are deleted; deleting all of them forces a full re
 # Explicit columns so a day with no rows (e.g. no write-offs) still lands a header-only file.
 CSV_COLUMNS = {
     "pos": ["transaction_id", "line_number", "store_id", "sku", "quantity", "unit_price", "sold_at"],
-    "shipments": ["shipment_id", "line_number", "store_id", "sku", "quantity", "event_type",
-                  "event_date", "ship_date", "received_date"],
+    "shipments": [
+        "shipment_id",
+        "line_number",
+        "store_id",
+        "sku",
+        "quantity",
+        "event_type",
+        "event_date",
+        "ship_date",
+        "received_date",
+    ],
     "deliveries": ["delivery_id", "store_id", "sku", "quantity", "delivered_date", "supplier"],
     "write_offs": ["store_id", "sku", "quantity", "reason", "write_off_date"],
     "cycle_counts": ["count_date", "store_id", "sku", "counted_qty", "count_type"],
@@ -144,15 +160,28 @@ def load_state(state_dir: Path, args: argparse.Namespace) -> Simulation | None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output-dir", required=True, help="e.g. /Volumes/grocery_dev/bronze/landing")
-    parser.add_argument("--start-date", type=date.fromisoformat, default=date(2025, 11, 19),
-                        help="first day of the simulation")
+    parser.add_argument(
+        "--start-date", type=date.fromisoformat, default=date(2025, 11, 19), help="first day of the simulation"
+    )
     parser.add_argument("--days", type=int, default=14, help="backfill length from --start-date")
-    parser.add_argument("--next-days", type=int, default=0,
-                        help="if > 0, generate this many days after the latest landed POS file instead of a backfill")
+    parser.add_argument(
+        "--next-days",
+        type=int,
+        default=0,
+        help="if > 0, generate this many days after the latest landed POS file instead of a backfill",
+    )
+    parser.add_argument(
+        "--until-before",
+        type=lambda s: date.fromisoformat(s) if s else None,
+        default=None,
+        help="generate every day after the latest landed POS file up to the day before this date (YYYY-MM-DD)",
+    )
     parser.add_argument("--stores", type=int, default=25)
     parser.add_argument("--skus", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
+    if args.next_days > 0 and args.until_before:
+        parser.error("use --next-days or --until-before, not both")
 
     out = Path(args.output_dir)
     state_dir = out / STATE_DIR
@@ -162,10 +191,12 @@ def main() -> None:
         products = data.build_products(args.skus, args.seed)
         return Simulation(stores, products, args.start_date, args.seed)
 
-    if args.next_days > 0:
+    if args.next_days > 0 or args.until_before:
         latest = latest_pos_date(out / "pos")
         if latest is None:
-            parser.error(f"--next-days needs existing POS files in {out / 'pos'}; run a backfill first")
+            parser.error(
+                f"--next-days and --until-before need existing POS files in {out / 'pos'}; run a backfill first"
+            )
         simulation = load_state(state_dir, args)
         if simulation is None:
             print(f"No usable saved state: replaying {args.start_date} to {latest}")
@@ -175,7 +206,13 @@ def main() -> None:
             written, skipped = land(simulation, latest, out)
             print(f"Caught up to {latest}: wrote {written} missing files, skipped {skipped} existing")
         first_day = simulation.next_day
-        end_day = first_day + timedelta(days=args.next_days - 1)
+        if args.until_before:
+            end_day = args.until_before - timedelta(days=1)
+            if end_day < first_day:
+                print(f"Already up to date: last simulated day is {first_day - timedelta(days=1)}")
+                return
+        else:
+            end_day = first_day + timedelta(days=args.next_days - 1)
     else:
         simulation = new_simulation()
         first_day, end_day = args.start_date, args.start_date + timedelta(days=args.days - 1)

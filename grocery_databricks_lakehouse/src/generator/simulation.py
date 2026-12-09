@@ -139,18 +139,21 @@ class Simulation:
             store_daily_units = data.STORE_SIZES[store["store_size"]] * data.AVG_UNITS_PER_TXN
             for product, weight in zip(self.products, self.weights):
                 key = (store["store_id"], product["sku"])
-                self.policy[key] = self.reorder_policy(store_daily_units * weight / total_weight,
-                                                       product["shelf_life_days"])
+                self.policy[key] = self.reorder_policy(
+                    store_daily_units * weight / total_weight, product["shelf_life_days"]
+                )
                 qty = round(self.policy[key].order_up_to * rng.uniform(0.6, 1.0))
                 expiry = self.start + timedelta(days=rng.randrange(product["shelf_life_days"]))
                 self.stock[key] = [[expiry, qty]] if qty else []
-                rows.append({
-                    "count_date": count_date.isoformat(),
-                    "store_id": store["store_id"],
-                    "sku": product["sku"],
-                    "counted_qty": qty,
-                    "count_type": "FULL",
-                })
+                rows.append(
+                    {
+                        "count_date": count_date.isoformat(),
+                        "store_id": store["store_id"],
+                        "sku": product["sku"],
+                        "counted_qty": qty,
+                        "count_type": "FULL",
+                    }
+                )
         return rows
 
     @staticmethod
@@ -174,8 +177,9 @@ class Simulation:
         for store in self.stores:
             self.sell(store, day, anomaly_store)
         for store_id in self.store_ids:
-            self.landing[day].append(LandingFile(f"write_offs/write_offs_{day}_{store_id}.csv",
-                                                 self.write_off(store_id, day)))
+            self.landing[day].append(
+                LandingFile(f"write_offs/write_offs_{day}_{store_id}.csv", self.write_off(store_id, day))
+            )
         self.ship(day, anomaly_store["out_of_order_shipment"])
         if offset % 7 == COUNT_DAY_OFFSET:
             self.count(day, offset, anomaly_store["partial_count"])
@@ -218,14 +222,16 @@ class Simulation:
                 if have < self.policy[key].reorder_point:
                     qty = self.policy[key].order_up_to - have
                     add_lot(self.stock[key], day + timedelta(days=product["shelf_life_days"] - 1), qty)
-                    rows.append({
-                        "delivery_id": f"DL-{store_id}-{day:%Y%m%d}-{category[:3].upper()}",
-                        "store_id": store_id,
-                        "sku": product["sku"],
-                        "quantity": qty,
-                        "delivered_date": day.isoformat(),
-                        "supplier": supplier,
-                    })
+                    rows.append(
+                        {
+                            "delivery_id": f"DL-{store_id}-{day:%Y%m%d}-{category[:3].upper()}",
+                            "store_id": store_id,
+                            "sku": product["sku"],
+                            "quantity": qty,
+                            "delivered_date": day.isoformat(),
+                            "supplier": supplier,
+                        }
+                    )
         return rows
 
     def sell(self, store: dict, day: date, anomaly_store: dict) -> None:
@@ -241,15 +247,17 @@ class Simulation:
             n_txns += 1
             transaction_id = f"{store_id}-{day:%Y%m%d}-{n_txns:05d}"
             for line_number, (product, qty) in enumerate(sold, start=1):
-                rows.append({
-                    "transaction_id": transaction_id,
-                    "line_number": line_number,
-                    "store_id": store_id,
-                    "sku": product["sku"],
-                    "quantity": qty,
-                    "unit_price": product["unit_price"],
-                    "sold_at": sold_at,
-                })
+                rows.append(
+                    {
+                        "transaction_id": transaction_id,
+                        "line_number": line_number,
+                        "store_id": store_id,
+                        "sku": product["sku"],
+                        "quantity": qty,
+                        "unit_price": product["unit_price"],
+                        "sold_at": sold_at,
+                    }
+                )
 
         # Anomalies change what is recorded, never the stock: the sales still happened.
         if anomaly_store["unknown_sku"] == store_id:
@@ -305,8 +313,12 @@ class Simulation:
                     self.in_transit_qty[key] += qty
             if lines:
                 lead_days = random.Random(f"{self.seed}:lead_time:{store_id}:{day}").randint(1, MAX_LEAD_DAYS)
-                shipment = {"shipment_id": f"SH-{store_id}-{day:%Y%m%d}", "store_id": store_id,
-                            "ship_date": day, "lines": lines}
+                shipment = {
+                    "shipment_id": f"SH-{store_id}-{day:%Y%m%d}",
+                    "store_id": store_id,
+                    "ship_date": day,
+                    "lines": lines,
+                }
                 self.in_transit[day + timedelta(days=lead_days)].append(shipment)
                 shipments.append(shipment)
 
@@ -314,8 +326,12 @@ class Simulation:
         if out_of_order_store and shipments:
             delayed = next((s for s in shipments if s["store_id"] == out_of_order_store), shipments[0])
             lands_on = day + timedelta(days=OUT_OF_ORDER_DAYS)
-            self.log(day, "out_of_order_shipment", delayed["store_id"],
-                     f"{delayed['shipment_id']} SHIPPED events land on {lands_on}, after RECEIVED")
+            self.log(
+                day,
+                "out_of_order_shipment",
+                delayed["store_id"],
+                f"{delayed['shipment_id']} SHIPPED events land on {lands_on}, after RECEIVED",
+            )
         for shipment in shipments:
             lands_on = day + timedelta(days=OUT_OF_ORDER_DAYS) if shipment is delayed else day
             self.shipment_events[lands_on] += [
@@ -337,7 +353,8 @@ class Simulation:
                     "counted_qty": on_hand(self.stock[(store_id, p["sku"])]),
                     "count_type": "CYCLE",
                 }
-                for p in self.products if p["category"] == category
+                for p in self.products
+                if p["category"] == category
             ]
             if store_id == partial_store and store_rows:
                 kept = len(store_rows) // 2

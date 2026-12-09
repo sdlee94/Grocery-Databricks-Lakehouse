@@ -267,7 +267,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "databricks-connect" },
     { name = "databricks-dlt" },
     { name = "ipykernel" },
     { name = "pytest" },
@@ -279,7 +278,6 @@ requires-dist = [{ name = "pyarrow" }]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "databricks-connect", specifier = ">=16.4,<16.5" },
     { name = "databricks-dlt" },
     { name = "ipykernel" },
     { name = "pytest" },

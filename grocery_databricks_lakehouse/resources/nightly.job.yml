@@ -1,4 +1,4 @@
-# Nightly run (design doc section 9): land the next day's source files and reapply governance, then
+# Nightly run (docs/design.md section 9): land the next day's source files and reapply governance, then
 # refresh the pipeline so gold is fresh by 06:00 Mountain. The missing-file alert checks at 06:30.
 #
 # Runs as the deploying user, who must be in data_engineers: fct_stock_alerts reads the row-filtered
@@ -6,13 +6,14 @@
 # Paused in dev by the trigger_pause_status preset. In prod the POS file-arrival job is paused, so
 # this is the only thing that refreshes the pipeline.
 #
-# next_days=1 adds one day after the last simulated day. After a missed night, catch up with
-# `databricks bundle run generate_data --params next_days=N` before the next run.
+# until_before is the run's start date (UTC; 05:00 Mountain is the same date), so generate lands every
+# day after the last simulated day through yesterday. A missed night is filled in by the next run, and
+# the missing-file alert reports the gap on the morning it happens.
 
 resources:
   jobs:
     nightly:
-      name: nightly
+      name: nightly_${bundle.target}
 
       schedule:
         quartz_cron_expression: "0 0 5 * * ?"
@@ -27,7 +28,7 @@ resources:
           run_job_task:
             job_id: ${resources.jobs.generate_data.id}
             job_parameters:
-              next_days: "1"
+              until_before: "{{job.start_time.iso_date}}"
 
         - task_key: apply_governance
           run_job_task:

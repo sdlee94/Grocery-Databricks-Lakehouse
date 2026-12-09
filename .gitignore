@@ -31,3 +31,4 @@ htmlcov/
 
 # Artifacts for Claude-assisted Development
 claude_artifacts/
+docs/architecture-editor.html

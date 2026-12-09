@@ -1,0 +1,46 @@
+/* Colour tokens and diagram styles shared by architecture.html and architecture-editor.html.
+   Palette: ice ground, ink, bronze/silver/gold for the medallion tables, hot pink for highlights. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#dff1f7, #06222e);
+  --ink: light-dark(#06222e, #e3f3f8);
+  --card: light-dark(#ffffff, #0c3242);
+  --line: light-dark(#9cc3d1, #2f5e70);
+  --soft: light-dark(#4a6b78, #9bbcc8);
+  --zone: light-dark(#cde7f0, #0a2b38);
+  --edge: light-dark(#3d6474, #8fb4c2);
+  --warn: light-dark(#c8461f, #ff8a5c);
+  --hot: #ff2e7e;
+  --hotbg: light-dark(#ffe3ee, #4a1430);
+  --select: light-dark(#1a73e8, #6aa8ff);
+  --bronze: #b8743a;
+  --silver: #8e9aa3;
+  --gold: #d4a017;
+  /* Relationship colours for connectors, shared by the architecture diagram and the lineage DAG. */
+  --e-data: var(--edge);
+  --e-reject: var(--warn);
+  --e-policy: light-dark(#7446c2, #b99af5);
+  --e-orch: light-dark(#0f7f86, #4fd0d6);
+  --font-title: "Space Grotesk", Inter, system-ui, sans-serif;
+  --font-body: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+.diagram text { font-family: var(--font-title); }
+.diagram .zone { fill: var(--zone); }
+.diagram .ztitle { font-size: 15px; font-weight: 600; fill: var(--soft); }
+.diagram .dtext { font-size: 15px; font-weight: 500; fill: var(--ink); }
+.diagram .dtext.colhead { font-size: 14px; font-weight: 600; }
+.diagram .lbl { font-size: 16px; font-weight: 500; fill: var(--ink); paint-order: stroke; stroke: var(--card); stroke-width: 4px; stroke-linejoin: round; }
+.diagram .elbl { font-size: 13px; fill: var(--soft); paint-order: stroke; stroke: var(--card); stroke-width: 4px; font-family: var(--font-body); }
+.diagram .node .tile { fill: var(--card); stroke: var(--line); stroke-width: 1.5; }
+.diagram .node .ic { fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.diagram .edge { fill: none; stroke: var(--e-data); stroke-width: 1.8; }
+.diagram .edge.reject { stroke: var(--e-reject); }
+.diagram .edge.policy { stroke: var(--e-policy); }
+.diagram .edge.orch { stroke: var(--e-orch); }
+/* Outline drawn under an edge when it is highlighted; the edge keeps its relationship colour. */
+.diagram .edge-halo { fill: none; stroke: var(--hot); stroke-width: 7.5; stroke-linejoin: round; opacity: 0; pointer-events: none; }
+.diagram .edge-hit { fill: none; stroke: transparent; stroke-width: 12; }

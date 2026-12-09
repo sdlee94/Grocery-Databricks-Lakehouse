@@ -1,6 +1,6 @@
 # Grocery Inventory Lakehouse On Databricks
 
-An end-to-end inventory lakehouse on Databricks Free Edition for a fictional grocery chain called Northfield. It runs 25 stores and 2,000 SKUs over a year of synthetic data. Every night it turns point-of-sale, shipment, delivery, write-off and stock-count files into a daily on-hand position for each store and SKU, then flags out-of-stocks, low stock, overstock and stale counts. Row filters and column masks decide who sees which rows and costs. Results reach users through dashboards, a Genie space for plain-English questions, and a missing-file alert. The whole build is deployed from Git with Declarative Automation Bundles.
+An end-to-end inventory lakehouse on Databricks Free Edition for a fictional grocery chain called Northfield. It runs 25 stores and 2,000 SKUs over a year of synthetic data, simulating a realistic lakehouse architecture implemented for a consumer business. Every night it turns point-of-sale, shipment, delivery, write-off and stock-count files into a daily on-hand position for each store and SKU, then flags out-of-stocks, low stock, overstock and stale counts. Row filters and column masks decide who sees which rows and costs. Results reach users through dashboards, a Genie space for plain-English questions, and a missing-file alert. The whole build is deployed from Git with Declarative Automation Bundles.
 
 ## What it demonstrates
 
@@ -18,30 +18,29 @@ An end-to-end inventory lakehouse on Databricks Free Edition for a fictional gro
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    GEN["generate_data job<br/>day-by-day stock simulation"] --> LAND["Landing volume<br/>CSV and Parquet files"]
-    LAND --> BRZ["Bronze<br/>raw, append-only"]
-    BRZ --> SLV["Silver<br/>typed, deduplicated,<br/>movement ledger, rejects"]
-    SLV --> GLD["Gold<br/>fct_inventory_daily,<br/>fct_stock_alerts, dims"]
-    GOV["apply_governance job<br/>row filter, cost mask, tags"] -.-> GLD
-    GLD --> DASH["Dashboards"]
-    GLD --> GENIE["Genie space"]
-    GLD --> ALERT["Missing-file alert"]
-```
+**[Open the interactive architecture and lineage map](https://sdlee94.github.io/Grocery-Databricks-Lakehouse/architecture.html)**: pick a Well-Architected pillar to highlight the components that serve it, or switch to the lineage tab to trace any table upstream and downstream.
 
-The `nightly` job runs at 05:00 Mountain. It lands the next day of files and reapplies governance, then refreshes the pipeline, so gold is fresh by 06:00.
+A `nightly` job runs at 05:00 Mountain. It lands every day up to yesterday (normally just one) and reapplies governance, then refreshes the pipeline, so gold is fresh by 06:00.
 
-**Prod at a glance** (first full build, 2026-12-01):
+## Screenshots
 
-| | |
-|---|---|
-| History | 377 days, 2025-11-19 to 2026-11-30 |
-| POS lines | 14.9M |
-| Daily inventory rows | 18.9M |
-| First pipeline build | 7 minutes |
-| Rows quarantined | 10 |
-| Fill rate | 96% |
+**Inventory health dashboard**
+
+<img src="docs/images/inventory_health_dashboard.png" alt="Inventory health dashboard" width="900">
+
+**Genie: a plain-English question, its generated SQL and the answer**
+
+<img src="docs/images/genie_answer.png" alt="Genie answer" width="640">
+
+**Governance: the same query as a store manager and as finance.** The row filter limits the store manager to store S001, and `unit_cost` is masked for everyone outside finance.
+
+<img src="docs/images/row_filter_cost_mask_store_manager.png" alt="Query as a store manager: one store, unit_cost masked" width="640">
+
+<img src="docs/images/row_filter_cost_mask_finance.png" alt="Query as finance: all stores, unit_cost visible" width="640">
+
+## Design
+
+[docs/design.md](docs/design.md) is the full design document: personas and requirements, source data and seeded anomalies, the data model and inventory logic, governance, data quality, orchestration, and a table of key decisions and trade-offs with what I'd change in production.
 
 ## Repository layout
 
@@ -54,8 +53,16 @@ grocery_databricks_lakehouse/      the bundle
   src/governance/                  policies.sql and the job that applies it
   src/dashboards/                  dashboard definitions (.lvdash.json)
   tests/                           pytest for the generator and governance SQL
-.github/workflows/bundle.yml       CI: test and validate on PRs, deploy to dev on merge
+.github/workflows/bundle.yml       CI: lint, test and validate on PRs, deploy to dev on merge
+docs/design.md                     design document
 ```
+
+## Testing
+
+- **Generator (pytest, in CI):** reproducibility, file-for-file equality between one long run and resumed nightly batches, every seeded anomaly appearing where expected, realism bounds such as fill rate, and the stock identity: day-0 count + receipts − sales − write-offs = counted stock.
+- **Governance (pytest, in CI):** `policies.sql` splits into the statements the job runs, with the catalog substituted.
+- **Pipeline (expectations, every run):** silver checks quarantine bad rows to `silver.rejects`. In gold, `count_reconciles` uses the fact that the simulation has no theft: every cycle count should match the recorded movements, so it checks sales, receipts, write-offs, deduplication and shipment ordering end to end. Expected violations are only the injected anomalies and days still waiting on late files. Pass rates show on the Data health dashboard.
+- **Not covered yet:** pipeline SQL isn't unit-tested on small hand-built inputs. Next would be a Databricks Connect test for edge cases real data rarely hits, such as a product category change between two counts or a renamed landing file.
 
 ## Running it yourself
 
@@ -104,7 +111,7 @@ uv run pytest
    databricks bundle run apply_governance -t prod
    ```
 
-After that the nightly job keeps the target current. If a night is missed, catch up with `databricks bundle run generate_data -t prod --params next_days=N`.
+After that the nightly job keeps the target current. Each run lands every day up to yesterday, so a missed night is filled in by the next run, and the missing-file alert flags the gap the morning it happens.
 
 In dev, merging to `main` deploys automatically through GitHub Actions. Dev schedules are paused, and dev objects carry a "(dev)" suffix.
 
@@ -112,3 +119,11 @@ In dev, merging to `main` deploys automatically through GitHub Actions. Dev sche
 
 - All data is synthetic, from a seeded day-by-day stock simulation. Each run saves the simulation's state in the landing volume (`_state/`) and the next run resumes from it, so a nightly batch takes seconds however long the history. Deleting `_state/` makes the next run replay from the start date once.
 - The deploying identity must be in `data_engineers`. The alerts table is built from the row-filtered fact, so a runner with partial visibility would build alerts from only its own rows.
+
+## AI Use
+
+I used Claude code to collaboratively design and build the architecture, starting with design documentation and implementing the pieces in a stepwise fashion with manual reviews of each change. 
+
+## License
+
+[MIT](LICENSE)

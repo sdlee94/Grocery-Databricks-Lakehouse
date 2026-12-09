@@ -41,6 +41,9 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --dev
 
+      - name: Lint and format check
+        run: uv run ruff check . && uv run ruff format --check .
+
       - name: Unit tests
         run: uv run pytest
 

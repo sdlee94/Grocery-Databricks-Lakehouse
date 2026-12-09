@@ -34,8 +34,11 @@ def simulated_anomalies(days: int) -> list[dict]:
 
 def read_tree(root: Path) -> dict[str, bytes]:
     """Every landing file by relative path, excluding the saved simulation state."""
-    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*"))
-            if p.is_file() and main.STATE_DIR not in p.parts}
+    return {
+        str(p.relative_to(root)): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and main.STATE_DIR not in p.parts
+    }
 
 
 def read_csvs(root: Path, folder: str) -> list[dict]:
@@ -87,8 +90,11 @@ def test_backfill_holds_one_of_each_anomaly(backfill):
     partial = by_kind["partial_count"]
     category = partial["detail"].split(":")[0]
     in_category = sum(p["category"] == category for p in data.build_products(SKUS, SEED))
-    counted = [r for r in read_csvs(backfill, "cycle_counts")
-               if r["count_date"] == partial["day"].isoformat() and r["store_id"] == partial["store_id"]]
+    counted = [
+        r
+        for r in read_csvs(backfill, "cycle_counts")
+        if r["count_date"] == partial["day"].isoformat() and r["store_id"] == partial["store_id"]
+    ]
     assert len(counted) < in_category
 
 
@@ -100,10 +106,15 @@ def test_late_file_and_out_of_order_shipment_land_in_the_next_batch(backfill):
     generate(backfill, "--next-days", "1")
 
     assert late_file.exists()
-    file_date = {(r["shipment_id"], r["line_number"], r["event_type"]): r["file"][10:20]
-                 for r in read_csvs(backfill, "shipments")}
-    out_of_order = {sid for (sid, line, event), landed in file_date.items()
-                    if event == "RECEIVED" and landed < file_date[(sid, line, "SHIPPED")]}
+    file_date = {
+        (r["shipment_id"], r["line_number"], r["event_type"]): r["file"][10:20]
+        for r in read_csvs(backfill, "shipments")
+    }
+    out_of_order = {
+        sid
+        for (sid, line, event), landed in file_date.items()
+        if event == "RECEIVED" and landed < file_date[(sid, line, "SHIPPED")]
+    }
     assert len(out_of_order) == 1
 
 
@@ -123,8 +134,9 @@ def test_cycle_counts_reconcile_with_recorded_movements(tmp_path):
     """Day-0 count + receipts - sales - write-offs = counted stock, except where an anomaly hid a sale."""
     days = DAYS + 3  # past the count on day 13, so late files and delivery batches up to it have landed
     generate(tmp_path, "--days", str(days))
-    hidden_sales = {a["store_id"] for a in simulated_anomalies(days)
-                    if a["anomaly"] in ("unknown_sku", "missing_pos_file")}
+    hidden_sales = {
+        a["store_id"] for a in simulated_anomalies(days) if a["anomaly"] in ("unknown_sku", "missing_pos_file")
+    }
 
     movements = []  # (store_id, sku, date, signed quantity)
     counts = []
@@ -148,8 +160,11 @@ def test_cycle_counts_reconcile_with_recorded_movements(tmp_path):
     for c in counts:
         if c["store_id"] in hidden_sales or c["count_date"] > (START + timedelta(days=DAYS - 1)).isoformat():
             continue
-        book = sum(q for store_id, sku, day, q in movements
-                   if (store_id, sku) == (c["store_id"], c["sku"]) and day <= c["count_date"])
+        book = sum(
+            q
+            for store_id, sku, day, q in movements
+            if (store_id, sku) == (c["store_id"], c["sku"]) and day <= c["count_date"]
+        )
         assert book == int(c["counted_qty"]), c
         checked += 1
     assert checked > 0
@@ -176,7 +191,10 @@ def test_product_extracts_change_one_cost_and_one_category(backfill):
     for path, rows in zip(extracts, (first, second)):
         assert {r["extract_date"].isoformat() for r in rows} == {path.stem[9:]}
     changed = Counter(
-        field for a, b in zip(first, second) for field in ("unit_cost", "category", "unit_price") if a[field] != b[field]
+        field
+        for a, b in zip(first, second)
+        for field in ("unit_cost", "category", "unit_price")
+        if a[field] != b[field]
     )
     assert changed == {"unit_cost": 1, "category": 1}
 
@@ -193,6 +211,33 @@ def test_incremental_batches_match_one_longer_backfill(tmp_path):
     generate(tmp_path / "incremental", "--next-days", "2")
     generate(tmp_path / "backfill", "--days", str(DAYS + 3))
     assert read_tree(tmp_path / "incremental") == read_tree(tmp_path / "backfill")
+
+
+def test_until_before_fills_every_missed_day_through_yesterday(tmp_path):
+    generate(tmp_path / "catch_up", "--days", str(DAYS))
+    run_date = START + timedelta(days=DAYS + 3)  # the run after two missed nights
+    generate(tmp_path / "catch_up", "--until-before", run_date.isoformat())
+    generate(tmp_path / "backfill", "--days", str(DAYS + 3))
+    assert read_tree(tmp_path / "catch_up") == read_tree(tmp_path / "backfill")
+
+
+def test_until_before_when_already_up_to_date_writes_nothing(backfill, capsys):
+    before = read_tree(backfill)
+    generate(backfill, "--until-before", (START + timedelta(days=DAYS)).isoformat())
+    assert read_tree(backfill) == before
+    assert "Already up to date" in capsys.readouterr().out
+
+
+def test_empty_until_before_is_a_backfill(tmp_path):
+    # The generate_data job passes until_before="" unless the nightly job sets it.
+    generate(tmp_path / "empty", "--days", str(DAYS), "--until-before", "")
+    generate(tmp_path / "plain", "--days", str(DAYS))
+    assert read_tree(tmp_path / "empty") == read_tree(tmp_path / "plain")
+
+
+def test_until_before_and_next_days_together_fail(backfill):
+    with pytest.raises(SystemExit):
+        generate(backfill, "--next-days", "1", "--until-before", "2026-01-01")
 
 
 def test_rerun_never_rewrites_landed_files_and_leaves_no_temp_files(backfill):
@@ -243,8 +288,19 @@ def test_only_the_latest_states_are_kept(backfill):
 
 
 def test_state_saved_with_different_settings_is_ignored(backfill, capsys):
-    sys.argv = ["generate", "--output-dir", str(backfill), "--stores", str(STORES), "--skus", str(SKUS + 1),
-                "--seed", str(SEED), "--next-days", "1"]
+    sys.argv = [
+        "generate",
+        "--output-dir",
+        str(backfill),
+        "--stores",
+        str(STORES),
+        "--skus",
+        str(SKUS + 1),
+        "--seed",
+        str(SEED),
+        "--next-days",
+        "1",
+    ]
     main.main()
     assert "No usable saved state" in capsys.readouterr().out
 
