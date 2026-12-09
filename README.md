@@ -1,5 +1,7 @@
 # Grocery Inventory Lakehouse On Databricks
 
+<a href="https://sdlee94.github.io/Grocery-Databricks-Lakehouse/architecture.html"><img src="docs/images/architecture.png" alt="Architecture diagram (opens the interactive version)" width="600"></a>
+
 An end-to-end inventory lakehouse on Databricks Free Edition for a fictional grocery chain called Northfield. It runs 25 stores and 2,000 SKUs over a year of synthetic data, simulating a realistic lakehouse architecture implemented for a consumer business. Every night it turns point-of-sale, shipment, delivery, write-off and stock-count files into a daily on-hand position for each store and SKU, then flags out-of-stocks, low stock, overstock and stale counts. Row filters and column masks decide who sees which rows and costs. Results reach users through dashboards, a Genie space for plain-English questions, and a missing-file alert. The whole build is deployed from Git with Declarative Automation Bundles.
 
 ## What it demonstrates
@@ -15,12 +17,6 @@ An end-to-end inventory lakehouse on Databricks Free Edition for a fictional gro
   - a Genie space with instructions and example SQL
   - a SQL alert for missing store files
 - **Operations:** a nightly job, dev and prod catalogs from one bundle, and GitHub Actions running tests and validation, then deploying to dev on merge.
-
-## Architecture
-
-**[Open the interactive architecture and lineage map](https://sdlee94.github.io/Grocery-Databricks-Lakehouse/architecture.html)**: pick a Well-Architected pillar to highlight the components that serve it, or switch to the lineage tab to trace any table upstream and downstream.
-
-A `nightly` job runs at 05:00 Mountain. It lands every day up to yesterday (normally just one) and reapplies governance, then refreshes the pipeline, so gold is fresh by 06:00.
 
 ## Screenshots
 
