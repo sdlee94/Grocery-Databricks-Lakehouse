@@ -5,7 +5,7 @@
 resources:
   jobs:
     apply_governance:
-      name: apply_governance
+      name: apply_governance_${bundle.target}
 
       tasks:
         - task_key: apply

@@ -4,7 +4,7 @@
 resources:
   alerts:
     missing_pos_file:
-      display_name: Missing POS file
+      display_name: Missing POS file${var.name_suffix}
       warehouse_id: ${var.warehouse_id}
       # Checks yesterday, the date the nightly run should have landed, not the latest landed date:
       # a missed or failed run leaves no row for yesterday, so all stores count as missing.

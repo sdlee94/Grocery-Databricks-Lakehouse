@@ -4,7 +4,7 @@
 resources:
   jobs:
     grocery_etl_on_pos_arrival:
-      name: grocery_etl_on_pos_arrival
+      name: grocery_etl_on_pos_arrival_${bundle.target}
 
       trigger:
         file_arrival:

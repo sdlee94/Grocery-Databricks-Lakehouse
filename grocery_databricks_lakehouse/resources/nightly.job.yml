@@ -13,7 +13,7 @@
 resources:
   jobs:
     nightly:
-      name: nightly
+      name: nightly_${bundle.target}
 
       schedule:
         quartz_cron_expression: "0 0 5 * * ?"

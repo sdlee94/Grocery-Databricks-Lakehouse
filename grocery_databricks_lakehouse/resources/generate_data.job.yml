@@ -10,7 +10,7 @@
 resources:
   jobs:
     generate_data:
-      name: generate_data
+      name: generate_data_${bundle.target}
 
       parameters:
         - name: days
