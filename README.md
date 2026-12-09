@@ -30,7 +30,7 @@ flowchart LR
     GLD --> ALERT["Missing-file alert"]
 ```
 
-The `nightly` job runs at 05:00 Mountain. It lands the next day of files and reapplies governance, then refreshes the pipeline, so gold is fresh by 06:00.
+The `nightly` job runs at 05:00 Mountain. It lands every day up to yesterday (normally just one) and reapplies governance, then refreshes the pipeline, so gold is fresh by 06:00.
 
 **Prod at a glance** (first full build, 2026-12-01):
 
@@ -130,7 +130,7 @@ uv run pytest
    databricks bundle run apply_governance -t prod
    ```
 
-After that the nightly job keeps the target current. If a night is missed, catch up with `databricks bundle run generate_data -t prod --params next_days=N`.
+After that the nightly job keeps the target current. Each run lands every day up to yesterday, so a missed night is filled in by the next run, and the missing-file alert flags the gap the morning it happens.
 
 In dev, merging to `main` deploys automatically through GitHub Actions. Dev schedules are paused, and dev objects carry a "(dev)" suffix.
 

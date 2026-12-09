@@ -1,8 +1,11 @@
 """Write synthetic grocery source files into the landing volume, one folder per source.
 
-Two modes:
+Three modes:
   backfill:   --start-date/--days simulates that window (default 14 days from 2025-11-19).
   next batch: --next-days N simulates the N days after the last simulated day.
+  catch-up:   --until-before DATE simulates every day after the last simulated day up to the day
+              before DATE. The nightly job passes its run date, so it lands through yesterday and a
+              missed night is filled in by the next run. Already up to date is not an error.
 
 Each run saves the simulation's state to _state/ in the output folder after its files are
 written, and a next batch resumes from the latest saved state instead of replaying from
@@ -167,10 +170,18 @@ def main() -> None:
         default=0,
         help="if > 0, generate this many days after the latest landed POS file instead of a backfill",
     )
+    parser.add_argument(
+        "--until-before",
+        type=lambda s: date.fromisoformat(s) if s else None,
+        default=None,
+        help="generate every day after the latest landed POS file up to the day before this date (YYYY-MM-DD)",
+    )
     parser.add_argument("--stores", type=int, default=25)
     parser.add_argument("--skus", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
+    if args.next_days > 0 and args.until_before:
+        parser.error("use --next-days or --until-before, not both")
 
     out = Path(args.output_dir)
     state_dir = out / STATE_DIR
@@ -180,10 +191,12 @@ def main() -> None:
         products = data.build_products(args.skus, args.seed)
         return Simulation(stores, products, args.start_date, args.seed)
 
-    if args.next_days > 0:
+    if args.next_days > 0 or args.until_before:
         latest = latest_pos_date(out / "pos")
         if latest is None:
-            parser.error(f"--next-days needs existing POS files in {out / 'pos'}; run a backfill first")
+            parser.error(
+                f"--next-days and --until-before need existing POS files in {out / 'pos'}; run a backfill first"
+            )
         simulation = load_state(state_dir, args)
         if simulation is None:
             print(f"No usable saved state: replaying {args.start_date} to {latest}")
@@ -193,7 +206,13 @@ def main() -> None:
             written, skipped = land(simulation, latest, out)
             print(f"Caught up to {latest}: wrote {written} missing files, skipped {skipped} existing")
         first_day = simulation.next_day
-        end_day = first_day + timedelta(days=args.next_days - 1)
+        if args.until_before:
+            end_day = args.until_before - timedelta(days=1)
+            if end_day < first_day:
+                print(f"Already up to date: last simulated day is {first_day - timedelta(days=1)}")
+                return
+        else:
+            end_day = first_day + timedelta(days=args.next_days - 1)
     else:
         simulation = new_simulation()
         first_day, end_day = args.start_date, args.start_date + timedelta(days=args.days - 1)

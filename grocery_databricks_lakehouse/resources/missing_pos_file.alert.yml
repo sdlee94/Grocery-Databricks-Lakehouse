@@ -1,15 +1,20 @@
 # SQL alert (docs/design.md section 8): notifies the deploying user when any store's POS file is missing
-# for the latest business date. Runs after the nightly refresh; paused in dev.
+# for yesterday, including when a missed or failed nightly run landed nothing. Runs after the nightly refresh; paused in dev.
 
 resources:
   alerts:
     missing_pos_file:
       display_name: Missing POS file
       warehouse_id: ${var.warehouse_id}
+      # Checks yesterday, the date the nightly run should have landed, not the latest landed date:
+      # a missed or failed run leaves no row for yesterday, so all stores count as missing.
+      # current_date() is the warehouse session date (UTC by default); at 06:30 Mountain it matches
+      # the Mountain date. Moving the schedule past 18:00 Mountain would shift it by a day.
       query_text: |
-        SELECT count_if(NOT file_landed) AS missing_files
+        SELECT (SELECT count(*) FROM ${var.catalog}.gold.dim_store) - count(DISTINCT store_id) AS missing_files
         FROM ${var.catalog}.gold.store_daily_files
-        WHERE business_date = (SELECT max(business_date) FROM ${var.catalog}.gold.store_daily_files)
+        WHERE business_date = date_sub(current_date(), 1)
+          AND file_landed
       evaluation:
         source:
           name: missing_files

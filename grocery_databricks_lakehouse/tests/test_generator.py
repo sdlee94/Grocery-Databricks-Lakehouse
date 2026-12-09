@@ -213,6 +213,33 @@ def test_incremental_batches_match_one_longer_backfill(tmp_path):
     assert read_tree(tmp_path / "incremental") == read_tree(tmp_path / "backfill")
 
 
+def test_until_before_fills_every_missed_day_through_yesterday(tmp_path):
+    generate(tmp_path / "catch_up", "--days", str(DAYS))
+    run_date = START + timedelta(days=DAYS + 3)  # the run after two missed nights
+    generate(tmp_path / "catch_up", "--until-before", run_date.isoformat())
+    generate(tmp_path / "backfill", "--days", str(DAYS + 3))
+    assert read_tree(tmp_path / "catch_up") == read_tree(tmp_path / "backfill")
+
+
+def test_until_before_when_already_up_to_date_writes_nothing(backfill, capsys):
+    before = read_tree(backfill)
+    generate(backfill, "--until-before", (START + timedelta(days=DAYS)).isoformat())
+    assert read_tree(backfill) == before
+    assert "Already up to date" in capsys.readouterr().out
+
+
+def test_empty_until_before_is_a_backfill(tmp_path):
+    # The generate_data job passes until_before="" unless the nightly job sets it.
+    generate(tmp_path / "empty", "--days", str(DAYS), "--until-before", "")
+    generate(tmp_path / "plain", "--days", str(DAYS))
+    assert read_tree(tmp_path / "empty") == read_tree(tmp_path / "plain")
+
+
+def test_until_before_and_next_days_together_fail(backfill):
+    with pytest.raises(SystemExit):
+        generate(backfill, "--next-days", "1", "--until-before", "2026-01-01")
+
+
 def test_rerun_never_rewrites_landed_files_and_leaves_no_temp_files(backfill):
     landed = backfill / "pos" / f"pos_{START.isoformat()}_S001.csv"
     landed.write_text("already ingested\n")
