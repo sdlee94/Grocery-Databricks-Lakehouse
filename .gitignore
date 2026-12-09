@@ -30,4 +30,4 @@ htmlcov/
 .databricks/
 
 # Artifacts for Claude-assisted Development
-claude_artifacts/
+claude_artifacts/docs/architecture-editor.html
