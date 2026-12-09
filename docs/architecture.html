@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Northfield Lakehouse Architecture</title>
+<meta name="description" content="Interactive architecture and table lineage of an inventory lakehouse on Databricks, mapped to the Well-Architected pillars.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="assets/diagram.css">
+<style>
+/* Two views of one lakehouse: the architecture read through the Well-Architected pillars,
+   and table-level lineage. Each tab's styles are nested under its panel so they can't collide. */
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 var(--font-body); overflow-x: clip; }
+.wrap { max-width: 1440px; margin: 0 auto; padding-block: clamp(24px, 3vw, 40px);
+  padding-left: max(4vw, 16px, env(safe-area-inset-left, 0px)); padding-right: max(4vw, 16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--font-title); font-weight: 500; letter-spacing: -.02em; }
+h1 { font-size: clamp(30px, 3.6vw, 44px); line-height: 1.05; margin: 0 0 10px; }
+.lede { margin: 0; max-width: 72ch; color: var(--soft); }
+.tabs { display: flex; gap: 4px; margin: 22px 0 20px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tab { font: 500 15px/1 var(--font-body); color: var(--soft); background: none; border: 0; border-bottom: 3px solid transparent;
+  padding: 12px 14px 10px; margin-bottom: -1px; cursor: pointer; min-height: 44px; white-space: nowrap; }
+.tab:hover { color: var(--ink); }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--hot); }
+button:focus-visible, a:focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+.foot { margin-top: 20px; font-size: 14px; color: var(--soft); }
+.foot a { color: var(--ink); }
+[hidden] { display: none !important; }
+
+/* ---------- Architecture tab ---------- */
+#arch {
+  .intro { margin: 0 0 4px; max-width: 72ch; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 16px; }
+  .chip { font: 500 14px/1 var(--font-body); color: var(--ink); background: var(--card); border: 1px solid var(--line);
+    border-radius: 999px; padding: 11px 15px; cursor: pointer; min-height: 44px; }
+  .chip:hover { border-color: var(--ink); }
+  .chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .chip .n { opacity: .6; margin-left: 6px; font-variant-numeric: tabular-nums; }
+  .main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  @media (min-width: 1180px) { .main { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; } .panel { position: sticky; top: 16px; } }
+  .figure { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+  .scroll { overflow-x: auto; }
+  #arch-svg { display: block; width: 100%; height: auto; min-width: 760px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 8px 6px 2px; font-size: 13px; color: var(--soft); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .legend svg { width: 34px; height: 10px; }
+  .legend .hl { stroke: var(--hot); }
+  .hint { display: none; font-size: 13px; color: var(--soft); margin: 6px 6px 0; }
+  @media (max-width: 820px) { .hint { display: block; } }
+  .node { cursor: pointer; transition: opacity .15s; }
+  .node:focus { outline: none; }
+  .node:hover .tile, .node:focus-visible .tile { stroke: var(--ink); }
+  .node.on .tile { fill: var(--hotbg); stroke: var(--hot); stroke-width: 3; }
+  .node.hot .tile { stroke: var(--hot); stroke-width: 5; }
+  .node.sel .tile { stroke: var(--ink); stroke-width: 3.5; }
+  .node.off { opacity: .22; }
+  .edge { transition: opacity .15s; }
+  .edge.on { stroke-width: 2.6; }
+  .edge-halo.on { opacity: .85; }
+  .edge.off, .elbl.off { opacity: .15; }
+  .panel { background: var(--card); border-radius: 12px; padding: 20px 22px; border: 1px solid var(--line); }
+  .panel h2 { font-size: 26px; line-height: 1.1; margin: 0 0 8px; }
+  .panel .def { margin: 0 0 14px; color: var(--soft); }
+  .panel h3 { font-size: 16px; margin: 18px 0 8px; }
+  .panel ol, .panel ul { margin: 0; padding-left: 20px; }
+  .panel li { margin: 0 0 12px; }
+  .panel li:last-child { margin-bottom: 0; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .tag { font: 500 13px/1 var(--font-body); background: var(--zone); color: var(--ink); border: 0; border-radius: 6px; padding: 7px 9px; cursor: pointer; }
+  .tag:hover { background: var(--hotbg); }
+  .meta { font-size: 14px; color: var(--soft); margin: 0 0 4px; }
+  code { font: 13.5px/1.4 var(--font-mono); overflow-wrap: anywhere; }
+  .link { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline;
+    text-decoration-color: var(--hot); text-underline-offset: 3px; cursor: pointer; text-align: left; }
+  .pfoot { margin-top: 16px; font-size: 14px; color: var(--soft); }
+  .edge-halo { transition: opacity .15s; }
+  @media (prefers-reduced-motion: reduce) { .node, .edge, .edge-halo { transition: none; } }
+}
+
+/* ---------- Lineage tab ---------- */
+#lineage {
+  --surface: var(--card); --fg: var(--ink); --muted: var(--soft);
+  --grid: light-dark(#e1eef3, #12394a);
+  --bronze: light-dark(#9c5a26, #d38c55); --silver: light-dark(#5f6f80, #a8b5c2); --gold: light-dark(#a07a0c, #ddb441);
+  --neutral: light-dark(#44515f, #9aa7b4); --accent: light-dark(#c2185b, #ff6fa5);
+  --live: light-dark(#23804f, #4cc48b); --branch: light-dark(#b4610c, #f0a04b); --planned: light-dark(#7c8794, #7d8896);
+  font-size: 14px; line-height: 1.5;
+  display: grid; gap: 16px;
+
+  .lhead { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; }
+  .intro { margin: 0; max-width: 72ch; font-size: 16px; }
+  .sub { color: var(--muted); margin: 2px 0 0; font-size: 13px; }
+  .sub code { font-family: var(--font-mono); font-size: 12px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .controls .label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-right: 2px; }
+  .chip { font: 500 12px var(--font-body); color: var(--fg); background: var(--surface); border: 1px solid var(--line);
+    border-radius: 999px; padding: 4px 10px 4px 8px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .chip[aria-pressed="false"] { opacity: 0.45; }
+  .chip:focus-visible, .node:focus-visible, .link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .swatch { width: 14px; height: 10px; border-radius: 3px; border: 1.5px solid; }
+  .swatch.live { border-color: var(--live); background: color-mix(in srgb, var(--live) 25%, transparent); }
+  .swatch.branch { border-color: var(--branch); border-style: dashed; }
+  .swatch.planned { border-color: var(--planned); border-style: dotted; }
+
+  .main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
+  @media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } }
+  .canvas { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; }
+  svg.dag { display: block; min-width: 1060px; width: 100%; height: auto; }
+  .colhead-name { font: 600 12px var(--font-body); text-transform: uppercase; letter-spacing: 0.08em; }
+  .colhead-sub { font: 400 10.5px var(--font-mono); fill: var(--muted); }
+  .band { opacity: 0.07; }
+
+  .edge { fill: none; stroke-width: 1.4; stroke-opacity: .6; transition: opacity .15s; }
+  .edge.data { stroke: var(--e-data); }
+  .edge.lookup { stroke: var(--e-policy); }
+  .edge.reject { stroke: var(--e-reject); }
+  .edge.hi { stroke-width: 2; stroke-opacity: 1; }
+  .edge.dim { opacity: 0.12; }
+  .edge-halo { fill: none; stroke: var(--accent); stroke-width: 6.5; opacity: 0; pointer-events: none; transition: opacity .15s; }
+  .edge-halo.on { opacity: .8; }
+
+  .node { cursor: pointer; transition: opacity .15s; }
+  .node rect.box { stroke-width: 1.5; }
+  .node.live rect.box { stroke: var(--live); }
+  .node.branch rect.box { stroke: var(--branch); stroke-dasharray: 6 3; }
+  .node.planned rect.box { stroke: var(--planned); stroke-dasharray: 2 3; }
+  .node.planned .nlabel { fill: var(--muted); }
+  .node .nlabel { font: 500 12.5px var(--font-mono); fill: var(--fg); }
+  .node .nkind { font: 400 10.5px var(--font-body); fill: var(--muted); }
+  .node.sel rect.box { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: none; }
+  .node.dim, .node.faded { opacity: 0.22; }
+  .node:hover rect.box { stroke-width: 2.5; }
+  .dot.live { fill: var(--live); }
+  .dot.branch { fill: var(--branch); }
+  .dot.planned { fill: none; stroke: var(--planned); stroke-width: 1.5; }
+
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; display: grid; gap: 12px; min-width: 0; }
+  .panel h2 { font: 600 15px var(--font-mono); margin: 0; overflow-wrap: anywhere; letter-spacing: 0; }
+  .panel h3 { font: 600 11px var(--font-body); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 4px; }
+  .panel p { margin: 0; }
+  .panel ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+  .panel code, .mono { font-family: var(--font-mono); font-size: 12px; overflow-wrap: anywhere; }
+  .meta { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { font-size: 11.5px; font-weight: 500; border-radius: 999px; padding: 2px 9px; border: 1px solid var(--line); color: var(--muted); }
+  .pill.live { color: var(--live); border-color: var(--live); }
+  .pill.branch { color: var(--branch); border-color: var(--branch); }
+  .pill.planned { color: var(--planned); border-color: var(--planned); }
+  .links { display: flex; flex-wrap: wrap; gap: 6px; }
+  .link { font: 400 12px var(--font-mono); background: none; border: 1px solid var(--grid); border-radius: 6px; padding: 2px 7px; color: var(--accent); cursor: pointer; }
+  .link:hover { border-color: var(--accent); }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { border: 1px solid var(--grid); border-radius: 8px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 11.5px; color: var(--muted); }
+  .hint { color: var(--muted); font-size: 12.5px; }
+  .legend { display: grid; gap: 6px; font-size: 12.5px; }
+  .legend div { display: flex; gap: 8px; align-items: center; }
+  .legend svg { flex: none; }
+  .legend line { stroke-width: 2.2; }
+  .search { display: flex; align-items: center; gap: 8px; }
+  .search input { font: 400 12.5px var(--font-mono); color: var(--fg); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; width: 230px; max-width: 100%; }
+  .search input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .node.match rect.box { stroke: var(--accent); stroke-width: 2.5; stroke-dasharray: none; }
+  .cols-wrap { overflow-x: auto; border: 1px solid var(--grid); border-radius: 8px; }
+  table.cols { border-collapse: collapse; width: 100%; font-size: 12px; }
+  table.cols th { text-align: left; font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+  table.cols td { padding: 5px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+  table.cols tr:last-child td { border-bottom: none; }
+  table.cols td.cname { font-family: var(--font-mono); white-space: nowrap; }
+  table.cols td.ctype { font-family: var(--font-mono); color: var(--muted); white-space: nowrap; }
+  table.cols td.cdoc { color: var(--muted); min-width: 140px; }
+  table.cols tr.hit td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .keytag { font: 600 9.5px var(--font-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent);
+    border: 1px solid var(--accent); border-radius: 4px; padding: 0 4px; margin-left: 6px; vertical-align: 1px; }
+  .match-list { display: grid; gap: 6px; }
+  .match-list div { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+  @media (prefers-reduced-motion: reduce) { .edge, .edge-halo, .node { transition: none; } }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Databricks Lakehouse Architecture For A Grocery Chain</h1>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Views">
+    <button class="tab" role="tab" id="tab-arch" data-tab="arch" aria-controls="arch" aria-selected="true">Architecture</button>
+    <button class="tab" role="tab" id="tab-lineage" data-tab="lineage" aria-controls="lineage" aria-selected="false" tabindex="-1">Table lineage</button>
+  </div>
+
+  <section id="arch" role="tabpanel" aria-labelledby="tab-arch" tabindex="-1">
+    <div class="chips" id="arch-chips" role="group" aria-label="Well-Architected pillars"></div>
+    <div class="main">
+      <div class="figure">
+        <div class="scroll"><svg id="arch-svg" class="diagram" role="group" aria-label="Architecture diagram"></svg></div>
+        <p class="hint">Scroll sideways to see the whole diagram.</p>
+        <div class="legend" aria-hidden="true">
+          <span><svg viewBox="0 0 34 10"><path d="M1 5H33" stroke="var(--e-data)" stroke-width="2.4"/></svg>Data flow</span>
+          <span><svg viewBox="0 0 34 10"><path d="M1 5H33" stroke="var(--e-reject)" stroke-width="2.4"/></svg>Quarantine</span>
+          <span><svg viewBox="0 0 34 10"><path d="M1 5H33" stroke="var(--e-policy)" stroke-width="2.4"/></svg>Access policy</span>
+          <span><svg viewBox="0 0 34 10"><path d="M1 5H33" stroke="var(--e-orch)" stroke-width="2.4"/></svg>Orchestration and deploy</span>
+          <span><svg viewBox="0 0 34 10"><path class="hl" d="M1 5H33" stroke-width="7" opacity=".85"/><path d="M1 5H33" stroke="var(--e-data)" stroke-width="2.4"/></svg>Outlined: serves the selected pillar</span>
+        </div>
+      </div>
+      <aside class="panel" id="arch-panel" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <section id="lineage" role="tabpanel" aria-labelledby="tab-lineage" tabindex="-1" hidden>
+    <div class="lhead">
+      <div>
+        <p class="intro">Every job, file, table and dashboard, left to right. Click one to trace where its data comes from and where it goes, or search for a column.</p>
+        <p class="sub">Catalogs <code>grocery_dev</code> and <code>grocery_prod</code> (names shown for prod) · as of 2026-12-08</p>
+      </div>
+      <div class="controls" id="lin-status" role="group" aria-label="Highlight by status">
+        <span class="label">Status</span>
+        <button class="chip" data-status="live" aria-pressed="true"><span class="swatch live"></span>Live</button>
+        <button class="chip" data-status="branch" aria-pressed="true"><span class="swatch branch"></span>Built on branch</button>
+        <button class="chip" data-status="planned" aria-pressed="true"><span class="swatch planned"></span>Planned</button>
+      </div>
+      <div class="controls search">
+        <label class="label" for="lin-search">Column</label>
+        <input id="lin-search" type="search" placeholder="e.g. extract_date" autocomplete="off" spellcheck="false">
+      </div>
+    </div>
+    <div class="main">
+      <div class="canvas"><svg class="dag" id="lin-svg" role="img" aria-label="Data lineage from jobs and policies to consumption"></svg></div>
+      <aside class="panel" id="lin-panel" aria-live="polite"></aside>
+    </div>
+  </section>
+
+  <p class="foot">Source and design notes on <a href="https://github.com/sdlee94/Grocery-Databricks-Lakehouse">GitHub</a>.</p>
+</div>
+
+<script src="assets/diagram.js"></script>
+<script>
+// ---------- tabs ----------
+// The URL hash holds the view: "#lineage" for the lineage tab; anything else belongs to the architecture tab.
+const page = { tab: "arch", onArch: () => {} };
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+function showTab(name, focus = false) {
+  page.tab = name;
+  for (const t of tabs) {
+    const on = t.dataset.tab === name;
+    t.setAttribute("aria-selected", String(on));
+    t.tabIndex = on ? 0 : -1;
+    document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+    if (on && focus) t.focus();
+  }
+  if (name === "lineage") { if (location.hash !== "#lineage") history.replaceState(null, "", "#lineage"); }
+  else page.onArch();
+}
+for (const t of tabs) {
+  t.addEventListener("click", () => showTab(t.dataset.tab));
+  t.addEventListener("keydown", e => {
+    const i = tabs.indexOf(t);
+    const j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
+    if (j === null) return;
+    e.preventDefault();
+    showTab(tabs[(j + tabs.length) % tabs.length].dataset.tab, true);
+  });
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest('a[href="#lineage"]');
+  if (a) { e.preventDefault(); showTab("lineage", true); scrollTo({ top: 0 }); }
+});
+
+// Load the diagram data with a fresh URL each time, so a browser cache never serves a copy older than the editor's last save.
+function loadDiagramData(then) {
+  const script = Object.assign(document.createElement("script"), { src: `assets/architecture-diagram.js?v=${Date.now()}` });
+  script.onload = then;
+  script.onerror = then;
+  document.head.append(script);
+}
+
+// ---------- architecture tab ----------
+function initArch() {
+if (!window.ARCHITECTURE_DIAGRAM) { if (location.hash === "#lineage") showTab("lineage"); return; }
+const M = window.ARCHITECTURE_DIAGRAM;
+const { esc } = window.Diagram;
+const C = Object.fromEntries(M.shapes.filter(s => s.type === "node").map(s => [s.id, s]));
+
+// Each practice lists the diagram components (node ids) it lives in. Unknown ids are ignored,
+// so a node removed in the editor just drops out of its practices.
+const P = [
+  { id: "governance", name: "Data and AI governance", def: "Manage data centrally, with known quality, lineage and meaning.", practices: [
+    ["One Unity Catalog per environment, with medallion schemas plus separate governance and ops schemas.", ["uc"]],
+    ["Lineage from every gold table back to bronze, and each bronze row names its landing file for the last hop.", ["lineage", "bronze"]],
+    ["Quality rules run inside the pipeline as expectations, with pass rates recorded in the event log.", ["silver", "eventlog"]],
+    ["Rows that fail a check are quarantined with their reason and raw values, never silently dropped.", ["rejects"]],
+    ["Product history is kept as SCD type 2, so each day's facts use the cost and category valid that day.", ["silver", "gold"]],
+    ["Gold facts declare every column with a description that analysts and Genie read.", ["gold", "alerts", "genie"]],
+    ["Cost columns are tagged sensitivity = cost.", ["tags"]],
+  ]},
+  { id: "interop", name: "Interoperability and usability", def: "Open formats and familiar interfaces, so people and tools use the data without special handling.", practices: [
+    ["Delta tables throughout; sources land as plain CSV and Parquet.", ["volume", "bronze", "silver", "gold"]],
+    ["Gold is a star schema: facts at a clear grain and shared date, store and product dimensions.", ["gold", "alerts"]],
+    ["Plain-English questions through Genie, guided by instructions and example queries.", ["genie"]],
+    ["A dashboard per audience: inventory health for the business, data health for engineers.", ["dashinv", "dashdata"]],
+    ["Alert thresholds live in a table per category, tunable without changing code.", ["alerts"]],
+    ["The same pipeline SQL deploys to dev and prod; only the catalog parameter changes.", ["bundles", "silver"]],
+  ]},
+  { id: "operations", name: "Operational excellence", def: "Automate building, deploying and monitoring, so the platform runs without hand work.", practices: [
+    ["Every resource, from catalog to Genie space, is defined in one bundle with dev and prod targets.", ["bundles"]],
+    ["Pull requests run unit tests and bundle validation; merging deploys to dev automatically.", ["ci", "gen"]],
+    ["One nightly job orders the work: land files and apply governance, then refresh the pipeline.", ["nightly"]],
+    ["Pipeline events are stored at a fixed name and charted on the data health dashboard.", ["eventlog", "dashdata"]],
+    ["A SQL alert checks every morning that each store's file arrived.", ["sqlalert"]],
+    ["Failures email the owner straight away.", ["nightly"]],
+  ]},
+  { id: "security", name: "Security, compliance and privacy", def: "Least-privilege access, enforced by the platform rather than by convention.", practices: [
+    ["Access is granted to groups only, declared in the bundle so every change is reviewed.", ["grants"]],
+    ["Analyst groups can read gold only; engineers own bronze and silver.", ["grants", "uc"]],
+    ["A row filter limits store managers to their store and merchants to their categories.", ["rowfilter", "gold", "alerts"]],
+    ["A column mask shows unit cost to finance only.", ["mask", "gold"]],
+    ["Dashboards run with the viewer's credentials and Genie as the asker, so filters and masks apply everywhere.", ["dashinv", "genie"]],
+    ["Policies are code, reapplied every night; the access map names groups, never people.", ["nightly", "rowfilter"]],
+    ["No credentials in the repository: CI reads them from GitHub environment secrets.", ["ci"]],
+  ]},
+  { id: "reliability", name: "Reliability", def: "Recover from failures and bad data without losing or duplicating anything.", practices: [
+    ["Landing files are written under a temporary name and renamed when complete, so no reader sees half a file.", ["gen", "volume"]],
+    ["Auto Loader checkpoints load each file exactly once, however often the pipeline runs.", ["bronze"]],
+    ["Resent transactions collapse to one row, and late shipment events can't undo a receipt.", ["silver"]],
+    ["Bad rows go to quarantine instead of failing the run or vanishing.", ["rejects"]],
+    ["Reports treat the latest complete day as today, so a delivery batch still in transit doesn't look like a stock-out.", ["gold", "dashinv", "genie"]],
+    ["The catalog and landing volume are protected from deletion by a bad deploy.", ["uc", "volume"]],
+    ["Missing files and failed runs raise an alert or an email.", ["sqlalert", "nightly"]],
+  ]},
+  { id: "performance", name: "Performance efficiency", def: "Process only what changed, and lay data out for the queries that run.", practices: [
+    ["Bronze reads only new files, and silver merges changes incrementally.", ["bronze", "silver"]],
+    ["The daily fact is clustered by store and date, the filters every dashboard uses.", ["gold"]],
+    ["Serverless compute scales each run with no cluster tuning.", ["serverless"]],
+    ["The 18.9M-row fact rebuilds in about four minutes, inside the 05:00 to 06:00 window.", ["gold"]],
+  ]},
+  { id: "cost", name: "Cost optimization", def: "Pay only for work that adds value, and measure what it costs.", practices: [
+    ["Jobs, pipeline and SQL warehouse are serverless: billed per use, nothing idle.", ["serverless"]],
+    ["Prod refreshes once a night; the file-arrival trigger that would add refreshes is paused there.", ["nightly"]],
+    ["Dev schedules and the dev alert are paused by default.", ["bundles"]],
+    ["Cost is measured from billing tables: the first full prod build used about 1.3 DBU.", ["billing"]],
+  ]},
+];
+for (const p of P) for (const pr of p.practices) pr[1] = pr[1].filter(id => C[id]);
+
+const byPillar = Object.fromEntries(P.map(p => [p.id, p]));
+const compsOf = p => new Set(p.practices.flatMap(([, ids]) => ids));
+let pillar = null, comp = null;
+
+const svg = document.getElementById("arch-svg");
+svg.setAttribute("viewBox", `0 0 ${M.width} ${M.height}`);
+svg.innerHTML = window.Diagram.render(M, {
+  prefix: "arch",
+  nodeAttrs: s => `tabindex="0" role="button" aria-label="${esc(s.name)}, ${esc(s.kind)}"`,
+}).markup;
+const nodes = [...svg.querySelectorAll(".node")];
+const edgeEls = Object.fromEntries([...svg.querySelectorAll(".edge")].map(el => [el.dataset.e, el]));
+const haloEls = Object.fromEntries([...svg.querySelectorAll(".edge-halo")].map(el => [el.dataset.eh, el]));
+const edgeLabels = [...svg.querySelectorAll(".elbl")];
+const shapeMap = window.Diagram.shapeMap(M);
+const edgeMatch = Object.fromEntries(M.edges.map(e => [e.id, window.Diagram.edgeMatch(M, e, shapeMap)]));
+
+// Pillar chips are optional; the panel's overview also lists the pillars.
+const chipBar = document.getElementById("arch-chips");
+if (chipBar) chipBar.innerHTML =
+  `<button class="chip" data-p="">All</button>` +
+  P.map(p => `<button class="chip" data-p="${p.id}">${esc(p.name)}<span class="n">${compsOf(p).size}</span></button>`).join("");
+
+const compTags = ids => `<div class="tags">${ids.map(id => `<button class="tag" data-c="${id}">${esc(C[id].name)}</button>`).join("")}</div>`;
+const panel = document.getElementById("arch-panel");
+
+function renderPanel() {
+  if (comp) {
+    const c = C[comp];
+    const serving = P.filter(p => !pillar || p.id === pillar)
+      .map(p => ({ p, items: p.practices.filter(([, ids]) => ids.includes(comp)) }))
+      .filter(x => x.items.length);
+    panel.innerHTML = `<p class="meta">${esc(c.kind)}</p><h2>${esc(c.name)}</h2>
+      <p class="def">${esc(c.what)}</p>
+      ${c.file ? `<p class="meta">Defined in <code>${esc(c.file)}</code></p>` : ""}
+      ${serving.length ? serving.map(({ p, items }) => `<h3><button class="link" data-p="${p.id}">${esc(p.name)}</button></h3>
+        <ul>${items.map(([t]) => `<li>${esc(t)}</li>`).join("")}</ul>`).join("")
+        : `<h3>Not part of this pillar</h3><p class="def">It serves other pillars.</p>`}
+      ${pillar ? `<p class="pfoot"><button class="link" data-show-all>Show every pillar it serves</button></p>` : ""}`;
+  } else if (pillar) {
+    const p = byPillar[pillar];
+    panel.innerHTML = `<p class="meta">Well-Architected pillar</p><h2>${esc(p.name)}</h2><p class="def">${esc(p.def)}</p>
+      <h3>What this build does</h3>
+      <ol>${p.practices.map(([t, ids], i) => `<li data-i="${i}">${esc(t)}${compTags(ids)}</li>`).join("")}</ol>`;
+  } else {
+    panel.innerHTML = `<h2>Databricks Lakehouse Well-Architected Pillars</h2>
+      <p class="def">Selecting a pillar lights up the components and connections that put it into practice.</p>
+      <ul>${P.map(p => `<li><button class="link" data-p="${p.id}">${esc(p.name)}</button><br><span class="meta">${esc(p.def)}</span></li>`).join("")}</ul>`;
+  }
+}
+
+function writeHash() {
+  if (page.tab !== "arch") return;
+  const hash = [pillar || (comp ? "all" : ""), comp].filter(Boolean).join("-");
+  if (location.hash.slice(1) !== hash) history.replaceState(null, "", hash ? `#${hash}` : location.pathname + location.search);
+}
+
+function apply() {
+  const set = pillar ? compsOf(byPillar[pillar]) : null;
+  for (const n of nodes) {
+    const id = n.dataset.c;
+    n.classList.toggle("on", !!set && set.has(id));
+    n.classList.toggle("off", !!set && !set.has(id));
+    n.classList.toggle("sel", id === comp);
+    n.classList.remove("hot");
+    n.setAttribute("aria-pressed", id === comp);
+  }
+  for (const e of M.edges) {
+    const lit = !!set && edgeMatch[e.id].length > 0 && edgeMatch[e.id].every(id => set.has(id));
+    const el = edgeEls[e.id];
+    el.classList.toggle("on", lit);
+    el.classList.toggle("off", !!set && !lit);
+    haloEls[e.id].classList.toggle("on", lit);
+    el.setAttribute("marker-end", `url(#arch-${window.Diagram.markerId(e.type, lit)})`);
+  }
+  for (const l of edgeLabels) l.classList.toggle("off", edgeEls[l.dataset.el].classList.contains("off"));
+  for (const chip of document.querySelectorAll("#arch-chips .chip")) chip.setAttribute("aria-pressed", (chip.dataset.p || null) === pillar);
+  renderPanel();
+  writeHash();
+}
+page.onArch = writeHash;
+
+function select(p, c) { pillar = p; comp = c; apply(); }
+
+document.getElementById("arch").addEventListener("click", e => {
+  const t = e.target.closest("[data-p],[data-c],[data-show-all]");
+  if (!t) return;
+  if (t.hasAttribute("data-show-all")) return select(null, comp);
+  if (t.dataset.p !== undefined) return select(t.dataset.p || null, null);
+  const id = t.dataset.c;
+  select(pillar, comp === id && t.classList.contains("node") ? null : id);
+});
+svg.addEventListener("keydown", e => {
+  const n = e.target.closest(".node");
+  if (n && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); n.dispatchEvent(new MouseEvent("click", { bubbles: true })); }
+});
+
+const highlight = ids => { for (const n of nodes) n.classList.toggle("hot", ids.includes(n.dataset.c)); };
+const practiceIds = el => { const li = el.closest("li[data-i]"); return li && pillar ? byPillar[pillar].practices[li.dataset.i][1] : []; };
+panel.addEventListener("mouseover", e => highlight(practiceIds(e.target)));
+panel.addEventListener("mouseleave", () => highlight([]));
+panel.addEventListener("focusin", e => highlight(practiceIds(e.target)));
+
+function fromHash() {
+  if (location.hash === "#lineage") return showTab("lineage");
+  const [p, c] = location.hash.slice(1).split("-");
+  pillar = byPillar[p] ? p : null;
+  comp = C[c] ? c : null;
+  showTab("arch");
+  apply();
+}
+window.addEventListener("hashchange", fromHash);
+fromHash();
+}
+loadDiagramData(initArch);
+// Show a new version as soon as the editor saves one.
+if ("BroadcastChannel" in window) new BroadcastChannel("architecture-diagram").onmessage = () => location.reload();
+
+// ---------- lineage tab ----------
+(() => {
+  const LAYERS = [
+    { id: "gen", name: "Jobs and policies", sub: "jobs · governance · ops", tone: "neutral" },
+    { id: "landing", name: "Landing", sub: "volume bronze.landing", tone: "neutral" },
+    { id: "bronze", name: "Bronze", sub: "pipeline grocery_etl", tone: "bronze" },
+    { id: "silver", name: "Silver", sub: "pipeline grocery_etl", tone: "silver" },
+    { id: "gold", name: "Gold", sub: "star schema", tone: "gold" },
+    { id: "consume", name: "Consumption", sub: "analyst groups", tone: "neutral" },
+  ];
+
+  const STATUS_TEXT = { live: "Live in dev and prod", branch: "Built on branch", planned: "Planned" };
+  const V = "/Volumes/grocery_prod/bronze/landing";
+  const T = "src/grocery_etl/transformations";
+
+  // from: [id, edgeType]; edgeType is data | lookup | reject
+  const NODES = [
+    { id: "generate_data", layer: "gen", label: "generate_data", kind: "Python wheel job", status: "live",
+      name: "Job generate_data", file: "resources/generate_data.job.yml · src/generator/",
+      what: "Day-by-day stock simulation that writes every landing file once and never changes a landed file.",
+      key: "Parameters days (backfill length) and next_days (incremental). 25 stores × 2,000 SKUs.",
+      notes: ["Dev backfilled 2025-11-19 to 12-23 (35 days) after the reset on 2026-12-01, then 12-24 by the nightly job. Full year: 96% fill rate, ~6% expiry waste.", "Prod backfilled 2025-11-19 to 2026-11-30 (377 days, ~19,000 files) in 95 minutes; locally the same run takes ~1.5 minutes, so the time is per-file writes to the volume.", "Anomalies: each type first appears on a fixed day in the 14-day backfill, then 2% per day from day 14."], from: [] },
+
+    { id: "nightly", layer: "gen", label: "nightly", kind: "Lakeflow Job · 05:00 Mountain", status: "live",
+      name: "Job nightly", file: "resources/nightly.job.yml",
+      what: "Runs generate_data (next_days=1) and apply_governance in parallel, then refreshes the grocery_etl pipeline.",
+      key: "Runs as a data_engineers member so alerts see every row. Paused in dev; the POS file-arrival job is paused in prod.",
+      notes: ["Dev test: landed 2025-12-24 for all 25 stores in 4.5 minutes.", "Unpaused in prod from 2026-12-02."], from: [] },
+    { id: "apply_governance", layer: "gen", label: "apply_governance", kind: "Python wheel job", status: "live",
+      name: "Job apply_governance", file: "resources/apply_governance.job.yml · src/governance/policies.sql",
+      what: "Creates governance.access_map, the store/category row filter, the finance-only cost mask and cost column tags.",
+      key: "Idempotent. Must run before the pipeline on a new catalog: gold references the functions.",
+      notes: ["Tags on tables that don't exist yet are skipped, so a new catalog needs a second run after the first pipeline build."], from: [] },
+    { id: "access_map", layer: "gen", label: "access_map", kind: "table · governance", status: "live",
+      name: "grocery_prod.governance.access_map", file: "src/governance/policies.sql",
+      what: "Which stores or categories each restricted group may see.",
+      key: "Demo rows: store_managers → S001; merchants → Dairy and Bakery. Group names only, never user emails.",
+      notes: ["Rewritten by every apply_governance run (INSERT OVERWRITE)."], from: [["apply_governance", "data"]] },
+    { id: "store_category_filter", layer: "gen", label: "store_category_filter", kind: "row filter function", status: "live",
+      name: "grocery_prod.governance.store_category_filter", file: "src/governance/policies.sql",
+      what: "Row filter on fct_inventory_daily and fct_stock_alerts.",
+      key: "data_engineers, finance and replenishment_analysts see every row; other groups see the rows access_map grants them.",
+      notes: ["Verified in dev: store_managers 72,000 fact rows, merchants 268,200, full-access groups 1.8M."],
+      from: [["apply_governance", "data"], ["access_map", "lookup"]] },
+    { id: "cost_mask", layer: "gen", label: "cost_mask", kind: "column mask function", status: "live",
+      name: "grocery_prod.governance.cost_mask", file: "src/governance/policies.sql",
+      what: "Mask on unit_cost in gold.fct_inventory_daily and gold.dim_product.",
+      key: "finance sees unit_cost; everyone else gets NULL.", notes: [], from: [["apply_governance", "data"]] },
+    { id: "event_log", layer: "gen", label: "grocery_etl_event_log", kind: "pipeline event log · ops", status: "live",
+      name: "grocery_prod.ops.grocery_etl_event_log", file: "resources/grocery_etl.pipeline.yml",
+      what: "Every pipeline update, flow progress and expectation result, at a fixed name so dashboards can query it.",
+      key: "Kept in ops, out of the medallion schemas.",
+      notes: ["Prod first full build: 7.0 minutes end to end, gold ~3.7 of them."], from: [] },
+    { id: "l_pos", layer: "landing", label: "pos/", kind: "CSV · per store per day", status: "live",
+      name: `${V}/pos/`, what: "POS sales lines, one file per store per day: pos_<date>_<store>.csv.",
+      key: "transaction_id, line_number, store_id, sku, quantity, unit_price, sold_at",
+      notes: ["File arrival here triggers the grocery_etl pipeline after 2 minutes of quiet.", "Anomalies: unknown SKU, resent transaction, missing file, late file (day 12 lands on day 14)."],
+      from: [["generate_data", "data"]] },
+    { id: "l_shipments", layer: "landing", label: "shipments/", kind: "CSV · events per day", status: "live",
+      name: `${V}/shipments/`, what: "DC shipment events: SHIPPED on the ship date, RECEIVED on arrival 1–3 days later. One file per day.",
+      key: "shipment_id, line_number, store_id, sku, quantity, event_type, event_date, ship_date, received_date",
+      notes: ["Both events carry ship_date, so the silver merge never loses it.", "Anomaly: one shipment's SHIPPED events land 4 days late, after its RECEIVED events (day 10 lands on day 14)."],
+      from: [["generate_data", "data"]] },
+    { id: "l_deliveries", layer: "landing", label: "deliveries/", kind: "CSV · 1–3 day batches", status: "live",
+      name: `${V}/deliveries/`, what: "Supplier direct-to-store deliveries for Bakery and Dairy: deliveries_<first>_<last>.csv.",
+      key: "delivery_id, store_id, sku, quantity, delivered_date, supplier",
+      notes: ["A batch file lands at the end of its batch, so the last 1–2 days of a run may arrive in the next run."],
+      from: [["generate_data", "data"]] },
+    { id: "l_write_offs", layer: "landing", label: "write_offs/", kind: "CSV · per store per day", status: "live",
+      name: `${V}/write_offs/`, what: "Expired and damaged stock written off at close. Header-only file on days with none.",
+      key: "store_id, sku, quantity, reason (DAMAGE | EXPIRY), write_off_date",
+      notes: ["Theft is out of scope, so recorded movements fully explain stock."],
+      from: [["generate_data", "data"]] },
+    { id: "l_cycle_counts", layer: "landing", label: "cycle_counts/", kind: "CSV · day-0, then weekly", status: "live",
+      name: `${V}/cycle_counts/`, what: "Day-0 full count of every store × SKU, then weekly counts of one rotating category per store.",
+      key: "count_date, store_id, sku, counted_qty, count_type (FULL | CYCLE)",
+      notes: ["Anomaly: a partial count missing some SKUs (day 6)."],
+      from: [["generate_data", "data"]] },
+    { id: "l_products", layer: "landing", label: "products/", kind: "Parquet · dated extracts", status: "live",
+      name: `${V}/products/`, what: "Full product master extracts: products_<date>.parquet with an extract_date column.",
+      key: "sku, product_name, category, shelf_life_days, unit_cost DECIMAL(10,2), unit_price, extract_date",
+      notes: ["Second extract (2025-11-26) has one cost increase and one category change, feeding SCD type 2."],
+      from: [["generate_data", "data"]] },
+    { id: "l_stores", layer: "landing", label: "stores/", kind: "Parquet · dated extract", status: "live",
+      name: `${V}/stores/`, what: "Store master extract: stores_<date>.parquet with an extract_date column.",
+      key: "store_id, store_name, banner, city, province, store_size, extract_date",
+      notes: ["25 stores across BC, AB, SK and MB."],
+      from: [["generate_data", "data"]] },
+
+    ...[
+      ["pos_sales_raw", "l_pos", "live", "Raw POS sales lines."],
+      ["shipments_raw", "l_shipments", "live", "Raw shipment events, SHIPPED and RECEIVED."],
+      ["deliveries_raw", "l_deliveries", "live", "Raw supplier deliveries."],
+      ["write_offs_raw", "l_write_offs", "live", "Raw write-offs."],
+      ["cycle_counts_raw", "l_cycle_counts", "live", "Raw cycle counts."],
+      ["products_raw", "l_products", "live", "Raw product extracts; Parquet keeps its types."],
+      ["stores_raw", "l_stores", "live", "Raw store extracts; Parquet keeps its types."],
+    ].map(([t, src, status, what]) => ({
+      id: t, layer: "bronze", label: t, kind: "streaming table · append-only", status,
+      name: `grocery_prod.bronze.${t}`, file: `${T}/bronze/${t}.sql`,
+      what: `${what} Exactly as received, plus source_file and load_ts.`,
+      key: t.endsWith("products_raw") || t.endsWith("stores_raw") ? "No key; every extract appends." : "No key; CSV columns stay strings. Silver types and deduplicates.",
+      notes: ["read_files with pathGlobFilter, so the generator's _*.tmp files are skipped.", "Incremental: Auto Loader checkpoints track which files are loaded."],
+      from: [[src, "data"]],
+    })),
+
+    { id: "sales_line", layer: "silver", label: "sales_line", kind: "AUTO CDC · SCD type 1", status: "live",
+      name: "grocery_prod.silver.sales_line", file: `${T}/silver/sales_line.sql`, what: "Typed, deduplicated POS lines.",
+      key: "Key transaction_id, line_number; sequence by load_ts. A resent transaction collapses to one row.",
+      notes: ["Prices cast to DECIMAL(10,2).", "Lines whose SKU matches no version of dim_product go to rejects.", "Verified: 1,369,426 bronze rows → 1,369,425 distinct lines → 1,369,424 after the 1 unknown-SKU reject."],
+      from: [["pos_sales_raw", "data"], ["dim_product", "lookup"]] },
+    { id: "shipment_line", layer: "silver", label: "shipment_line", kind: "AUTO CDC · SCD type 1", status: "live",
+      name: "grocery_prod.silver.shipment_line", file: `${T}/silver/shipment_line.sql`, what: "One row per shipment line, merging SHIPPED and RECEIVED events.",
+      key: "Key shipment_id, line_number; sequence by struct(event_date, SHIPPED before RECEIVED).",
+      notes: ["Event-order sequencing keeps a late SHIPPED event from undoing a receipt.", "received_date IS NULL = in transit.", "Verified: SH-S013-20251129 stays RECEIVED although its SHIPPED events landed later."],
+      from: [["shipments_raw", "data"], ["dim_product", "lookup"]] },
+    { id: "delivery_line", layer: "silver", label: "delivery_line", kind: "streaming table · append-only", status: "live",
+      name: "grocery_prod.silver.delivery_line", file: `${T}/silver/delivery_line.sql`, what: "Supplier direct-to-store deliveries (Bakery, Dairy), typed and checked.",
+      key: "delivery_id, store_id, sku, quantity, delivered_date, supplier",
+      notes: ["Append-only: each delivery line arrives once."],
+      from: [["deliveries_raw", "data"], ["dim_product", "lookup"]] },
+    { id: "write_off", layer: "silver", label: "write_off", kind: "streaming table · append-only", status: "live",
+      name: "grocery_prod.silver.write_off", file: `${T}/silver/write_off.sql`, what: "Expired and damaged stock written off, typed and checked.",
+      key: "One row per store, SKU, write_off_date and reason (DAMAGE | EXPIRY).",
+      notes: [], from: [["write_offs_raw", "data"], ["dim_product", "lookup"]] },
+    { id: "cycle_count", layer: "silver", label: "cycle_count", kind: "streaming table · append-only", status: "live",
+      name: "grocery_prod.silver.cycle_count", file: `${T}/silver/cycle_count.sql`, what: "Typed counts; the on-hand reset point for gold.",
+      key: "One row per store × SKU × count date; count_type FULL (day 0) or CYCLE (weekly).",
+      notes: [], from: [["cycle_counts_raw", "data"], ["dim_product", "lookup"]] },
+    { id: "dim_product", layer: "silver", label: "dim_product", kind: "AUTO CDC · SCD type 2", status: "live",
+      name: "grocery_prod.silver.dim_product", file: `${T}/silver/dim_product.sql`, what: "Product master with history of category, cost and price changes.",
+      key: "Key sku; sequence by extract_date; versions valid from __START_AT to __END_AT (NULL = current).",
+      notes: ["Verified: SKU00510 cost 12.93 → 14.22 and SKU01670 Pantry → Household, each a new version from 2025-11-26.", "Every source checks its SKUs against any version of this table."],
+      from: [["products_raw", "data"]] },
+    { id: "dim_store", layer: "silver", label: "dim_store", kind: "AUTO CDC · SCD type 1", status: "live",
+      name: "grocery_prod.silver.dim_store", file: `${T}/silver/dim_store.sql`, what: "Current store master.", key: "Key store_id; sequence by extract_date.",
+      notes: [], from: [["stores_raw", "data"]] },
+    { id: "inventory_movement", layer: "silver", label: "inventory_movement", kind: "materialized view", status: "live",
+      name: "grocery_prod.silver.inventory_movement", file: `${T}/silver/inventory_movement.sql`, what: "Every stock movement as a signed quantity: receipts +, sales and write-offs −.",
+      key: "movement_date, store_id, sku, movement_type (SALE, DC_RECEIPT, SUPPLIER_DELIVERY, WRITE_OFF_*), quantity, reference_id",
+      notes: ["Materialized view because sales_line and shipment_line are AUTO CDC targets, which update rows; a streaming read needs append-only input.", "Verified: day-0 count + net movements = counted stock on 2025-11-25. Later variances trace to the missing POS files (S020, S003) and a deliveries batch not yet landed."],
+      from: [["sales_line", "data"], ["shipment_line", "data"], ["delivery_line", "data"], ["write_off", "data"]] },
+    { id: "rejects", layer: "silver", label: "rejects", kind: "streaming table · append flows", status: "live",
+      name: "grocery_prod.silver.rejects", file: `${T}/silver/rejects.sql`, what: "Rows that failed a quality check, kept for review instead of silently dropped.",
+      key: "source, reject_reason (MISSING_KEY | INVALID_VALUE | UNKNOWN_SKU), source_file, load_ts, raw_record (JSON), rejected_at",
+      notes: ["Each source's checked view assigns one reject_reason; the valid view's expectation drops the row from the main table and an append flow writes it here.", "source_file traces each reject to its landing file; UC lineage stops at bronze.", "Verified: exactly 1 row in dev, the seeded SKU99999 line from pos_2025-11-21_S018.csv; 10 in prod over the full year, all UNKNOWN_SKU."],
+      from: [["pos_sales_raw", "reject"], ["shipments_raw", "reject"], ["deliveries_raw", "reject"], ["write_offs_raw", "reject"], ["cycle_counts_raw", "reject"]] },
+
+    { id: "fct_inventory_daily", layer: "gold", label: "fct_inventory_daily", kind: "materialized view", status: "live",
+      name: "grocery_prod.gold.fct_inventory_daily", file: `${T}/gold/fct_inventory_daily.sql`, what: "Store × SKU × day: on-hand, in-transit, movements, count variance, days of supply, and the product version valid that day.",
+      key: "On-hand = last count + net movements since that count. Count variance = counted − on-hand expected from the previous count.",
+      notes: ["Full grid: every store × SKU × day from the day-0 count, so a day with no movement still has a row.", "Warn-only expectations: on_hand_not_negative (negative on-hand means receipts not yet landed), plus count_reconciles, on_hand_equals_count_on_count_days and in_transit_not_negative, which check sales, receipts, write-offs, dedup and shipment sequencing end to end.", "Verified (35 days, 1.8M rows): on-hand = counted on every count day; variances only at S020 (missing file) and, on 12-23, deliveries not yet landed. 290 negative rows, all 12-23 Bakery and Dairy.", "Clustered by store_id, inventory_date. Refresh ~46 s in dev; recomputed in full (grid cross join and row filter).", "Row filter store_category_filter(store_id, category); unit_cost masked outside finance. Store managers see S001, merchants Dairy and Bakery.", "Prod: 18.9M rows (25 × 2,000 × 378 days), first full build 7 minutes. 302 negative rows, all on 2026-11-30, the day after the latest complete day."],
+      from: [["inventory_movement", "data"], ["cycle_count", "data"], ["shipment_line", "data"], ["dim_product", "data"], ["g_dim_date", "data"], ["g_dim_store", "data"], ["store_category_filter", "lookup"], ["cost_mask", "lookup"]] },
+    { id: "fct_stock_alerts", layer: "gold", label: "fct_stock_alerts", kind: "materialized view", status: "live",
+      name: "grocery_prod.gold.fct_stock_alerts", file: `${T}/gold/fct_stock_alerts.sql`, what: "One row per store, SKU, day and alert: OUT_OF_STOCK, LOW, OVERSTOCK or STALE_COUNT, with the value and threshold.",
+      key: "OUT_OF_STOCK on-hand ≤ 0 · LOW days of supply < 2 · OVERSTOCK days of supply above the category threshold and ≥ 3 excess units · STALE_COUNT > 63 days since count",
+      notes: ["A typical dev day (12-22): 7.1% of store × SKUs out of stock, 3.4% low, 1.5% overstock.", "STALE_COUNT can't fire in dev: only 35 days of history.", "Prod (full year, 2.37M rows): 7.2% of fact rows out of stock, 3.8% low, 1.6% overstock, 0.03% stale count.", "Same row filter as the fact. Reads the filtered fact, so the pipeline must run as a data_engineers member."],
+      from: [["fct_inventory_daily", "data"], ["alert_threshold", "lookup"], ["store_category_filter", "lookup"]] },
+    { id: "alert_threshold", layer: "gold", label: "alert_threshold", kind: "materialized view · reference", status: "live",
+      name: "grocery_prod.gold.alert_threshold", file: `${T}/gold/fct_stock_alerts.sql`, what: "Alert thresholds per category, as data so they can be tuned without new logic.",
+      key: "Overstock: 7 days for Produce, Bakery and Meat, 12 for Dairy, 21 for long-life categories.", notes: [], from: [] },
+    { id: "store_daily_files", layer: "gold", label: "store_daily_files", kind: "materialized view", status: "live",
+      name: "grocery_prod.gold.store_daily_files", file: `${T}/gold/store_daily_files.sql`, what: "Whether each store's POS file has landed for each business date. Feeds the missing-file SQL alert.",
+      key: "Parsed from bronze source_file names; a late file shows as missing until it lands.",
+      notes: ["Expectation pos_file_landed (warn): 2 failures in dev, S020 on 11-27 and S003 on 12-20, the missing-file anomalies."],
+      from: [["pos_sales_raw", "data"], ["g_dim_date", "data"], ["g_dim_store", "data"]] },
+    { id: "g_dim_date", layer: "gold", label: "dim_date", kind: "materialized view", status: "live",
+      name: "grocery_prod.gold.dim_date", file: `${T}/gold/dimensions.sql`, what: "One row per day from the day-0 count to the latest POS date.", key: "", notes: [],
+      from: [["cycle_count", "data"], ["sales_line", "data"]] },
+    { id: "g_dim_product", layer: "gold", label: "dim_product", kind: "materialized view", status: "live",
+      name: "grocery_prod.gold.dim_product", file: `${T}/gold/dimensions.sql`, what: "Current product version for BI and Genie; facts carry the version valid each day.", key: "", notes: ["unit_cost masked outside finance."], from: [["dim_product", "data"], ["cost_mask", "lookup"]] },
+    { id: "g_dim_store", layer: "gold", label: "dim_store", kind: "materialized view", status: "live",
+      name: "grocery_prod.gold.dim_store", file: `${T}/gold/dimensions.sql`, what: "Stores with banner, location and size.", key: "", notes: [], from: [["dim_store", "data"]] },
+
+    { id: "dashboard", layer: "consume", label: "Inventory health", kind: "AI/BI dashboard", status: "live",
+      name: "Dashboard: Inventory health", file: "resources/dashboards.yml · src/dashboards/inventory_health.lvdash.json",
+      what: "Stores and categories (alert counts, alerts by category and per day, stock cover) and Shrink (count variance, write-offs).",
+      key: "Runs as the viewer (embed_credentials: false), so row filters and the cost mask apply. Today = latest complete day.",
+      notes: ["CAN_RUN for store_managers, merchants, replenishment_analysts and finance."],
+      from: [["fct_inventory_daily", "data"], ["fct_stock_alerts", "data"], ["g_dim_date", "data"], ["g_dim_product", "data"], ["g_dim_store", "data"]] },
+    { id: "genie", layer: "consume", label: "Northfield inventory", kind: "Genie space", status: "live",
+      name: "Genie space: Northfield inventory", file: "resources/inventory.genie_space.yml",
+      what: "Natural-language questions over six gold tables, with instructions, three example queries and five sample questions.",
+      key: "Answers run as the asking user. Column comments in the gold SQL describe every field.",
+      notes: ["Ten validation questions run through the API in dev and prod; all answered correctly, spot-checked against SQL.", "Created on the second prod deploy: the space needs its tables to exist."],
+      from: [["fct_inventory_daily", "data"], ["fct_stock_alerts", "data"], ["alert_threshold", "data"], ["g_dim_date", "data"], ["g_dim_product", "data"], ["g_dim_store", "data"]] },
+    { id: "data_health", layer: "consume", label: "Data health", kind: "AI/BI dashboard", status: "live",
+      name: "Dashboard: Data health", file: "resources/dashboards.yml · src/dashboards/data_health.lvdash.json",
+      what: "Missing POS files, latest load per source, rejected rows and expectation results.",
+      key: "data_engineers only: reads bronze, silver and the pipeline event log.", notes: [],
+      from: [["store_daily_files", "data"], ["rejects", "data"], ["event_log", "data"]] },
+    { id: "missing_alert", layer: "consume", label: "Missing POS file", kind: "SQL alert", status: "live",
+      name: "Alert: Missing POS file", file: "resources/missing_pos_file.alert.yml",
+      what: "Emails the deploying user when any store's POS file is missing for the latest business date.",
+      key: "06:30 Mountain daily; paused in dev.", notes: [], from: [["store_daily_files", "data"]] },
+  ];
+
+  // Columns per node. Tables from grocery_prod.information_schema (2026-12-01);
+  // landing from the generator.
+  const SCHEMAS = {"l_pos":{"keys":[],"columns":[["transaction_id","string (CSV)"],["line_number","string (CSV)"],["store_id","string (CSV)"],["sku","string (CSV)"],["quantity","string (CSV)"],["unit_price","string (CSV)"],["sold_at","string (CSV)"]]},"l_shipments":{"keys":[],"columns":[["shipment_id","string (CSV)"],["line_number","string (CSV)"],["store_id","string (CSV)"],["sku","string (CSV)"],["quantity","string (CSV)"],["event_type","string (CSV)"],["event_date","string (CSV)"],["ship_date","string (CSV)"],["received_date","string (CSV)"]]},"l_deliveries":{"keys":[],"columns":[["delivery_id","string (CSV)"],["store_id","string (CSV)"],["sku","string (CSV)"],["quantity","string (CSV)"],["delivered_date","string (CSV)"],["supplier","string (CSV)"]]},"l_write_offs":{"keys":[],"columns":[["store_id","string (CSV)"],["sku","string (CSV)"],["quantity","string (CSV)"],["reason","string (CSV)"],["write_off_date","string (CSV)"]]},"l_cycle_counts":{"keys":[],"columns":[["count_date","string (CSV)"],["store_id","string (CSV)"],["sku","string (CSV)"],["counted_qty","string (CSV)"],["count_type","string (CSV)"]]},"l_products":{"keys":[],"columns":[["sku","string"],["product_name","string"],["category","string"],["shelf_life_days","int"],["unit_cost","decimal(10,2)"],["unit_price","decimal(10,2)"],["extract_date","date"]]},"l_stores":{"keys":[],"columns":[["store_id","string"],["store_name","string"],["banner","string"],["city","string"],["province","string"],["store_size","string"],["extract_date","date"]]},"cycle_counts_raw":{"keys":[],"columns":[["count_date","string"],["store_id","string"],["sku","string"],["counted_qty","string"],["count_type","string"],["_rescued_data","string"],["source_file","string"],["load_ts","timestamp"]]},"deliveries_raw":{"keys":[],"columns":[["delivery_id","string"],["store_id","string"],["sku","string"],["quantity","string"],["delivered_date","string"],["supplier","string"],["_rescued_data","string"],["source_file","string"],["load_ts","timestamp"]]},"pos_sales_raw":{"keys":[],"columns":[["transaction_id","string"],["line_number","string"],["store_id","string"],["sku","string"],["quantity","string"],["unit_price","string"],["sold_at","string"],["_rescued_data","string"],["source_file","string"],["load_ts","timestamp"]]},"products_raw":{"keys":[],"columns":[["sku","string"],["product_name","string"],["category","string"],["shelf_life_days","int"],["unit_cost","decimal(10,2)"],["unit_price","decimal(10,2)"],["extract_date","date"],["_rescued_data","string"],["source_file","string"],["load_ts","timestamp"]]},"shipments_raw":{"keys":[],"columns":[["shipment_id","string"],["line_number","string"],["store_id","string"],["sku","string"],["quantity","string"],["event_type","string"],["event_date","string"],["ship_date","string"],["received_date","string"],["_rescued_data","string"],["source_file","string"],["load_ts","timestamp"]]},"stores_raw":{"keys":[],"columns":[["store_id","string"],["store_name","string"],["banner","string"],["city","string"],["province","string"],["store_size","string"],["extract_date","date"],["_rescued_data","string"],["source_file","string"],["load_ts","timestamp"]]},"write_offs_raw":{"keys":[],"columns":[["store_id","string"],["sku","string"],["quantity","string"],["reason","string"],["write_off_date","string"],["_rescued_data","string"],["source_file","string"],["load_ts","timestamp"]]},"cycle_count":{"keys":["count_date","store_id","sku"],"columns":[["count_date","date"],["store_id","string"],["sku","string"],["counted_qty","int"],["count_type","string"],["source_file","string"],["load_ts","timestamp"]]},"delivery_line":{"keys":["delivery_id","sku"],"columns":[["delivery_id","string"],["store_id","string"],["sku","string"],["quantity","int"],["delivered_date","date"],["supplier","string"],["source_file","string"],["load_ts","timestamp"]]},"dim_product":{"keys":["sku","__START_AT"],"columns":[["sku","string"],["product_name","string"],["category","string"],["shelf_life_days","int"],["unit_cost","decimal(10,2)"],["unit_price","decimal(10,2)"],["__START_AT","date"],["__END_AT","date"]]},"dim_store":{"keys":["store_id"],"columns":[["store_id","string"],["store_name","string"],["banner","string"],["city","string"],["province","string"],["store_size","string"]]},"inventory_movement":{"keys":[],"columns":[["movement_date","date"],["store_id","string"],["sku","string"],["movement_type","string"],["quantity","int"],["reference_id","string"]]},"rejects":{"keys":[],"columns":[["source","string"],["reject_reason","string"],["source_file","string"],["load_ts","timestamp"],["raw_record","string"],["rejected_at","timestamp"]]},"sales_line":{"keys":["transaction_id","line_number"],"columns":[["transaction_id","string"],["line_number","int"],["store_id","string"],["sku","string"],["quantity","int"],["unit_price","decimal(10,2)"],["sold_at","timestamp"],["source_file","string"],["load_ts","timestamp"]]},"shipment_line":{"keys":["shipment_id","line_number"],"columns":[["shipment_id","string"],["line_number","int"],["store_id","string"],["sku","string"],["quantity","int"],["event_type","string"],["event_date","date"],["ship_date","date"],["received_date","date"],["source_file","string"],["load_ts","timestamp"]]},"write_off":{"keys":["store_id","sku","write_off_date","reason"],"columns":[["store_id","string"],["sku","string"],["quantity","int"],["reason","string"],["write_off_date","date"],["source_file","string"],["load_ts","timestamp"]]},"alert_threshold":{"keys":["category"],"columns":[["category","string"],["low_days_of_supply","int"],["overstock_days_of_supply","int"],["overstock_min_excess_units","int"],["stale_count_days","int"]]},"g_dim_date":{"keys":["date"],"columns":[["date","date"],["year","int"],["quarter","int"],["month","int"],["month_name","string"],["week_of_year","int"],["day_name","string"],["is_weekend","boolean"],["is_complete","boolean"]]},"g_dim_product":{"keys":["sku"],"columns":[["sku","string"],["product_name","string"],["category","string"],["shelf_life_days","int"],["unit_cost","decimal(10,2)"],["unit_price","decimal(10,2)"]]},"g_dim_store":{"keys":["store_id"],"columns":[["store_id","string"],["store_name","string"],["banner","string"],["city","string"],["province","string"],["store_size","string"]]},"fct_inventory_daily":{"keys":["inventory_date","store_id","sku"],"columns":[["inventory_date","date"],["store_id","string"],["sku","string"],["category","string"],["on_hand","bigint"],["in_transit","bigint"],["sold_qty","bigint"],["received_qty","bigint"],["expired_qty","bigint"],["damaged_qty","bigint"],["counted_qty","int"],["count_variance","bigint"],["last_count_date","date"],["days_since_count","int"],["avg_daily_sales_28d","decimal(10,2)"],["days_of_supply","decimal(10,1)"],["unit_cost","decimal(10,2)"],["unit_price","decimal(10,2)"]]},"fct_stock_alerts":{"keys":["inventory_date","store_id","sku","alert_type"],"columns":[["inventory_date","date"],["store_id","string"],["sku","string"],["category","string"],["alert_type","string"],["metric_value","decimal(10,1)"],["threshold","decimal(10,1)"]]},"store_daily_files":{"keys":["business_date","store_id"],"columns":[["business_date","date"],["store_id","string"],["file_landed","boolean"],["source_file","string"],["loaded_at","timestamp"]]},"access_map":{"keys":["group_name"],"columns":[["group_name","string"],["store_id","string"],["category","string"]]},"event_log":{"keys":[],"columns":[["id","string"],["sequence","struct"],["origin","struct"],["timestamp","timestamp"],["message","string"],["level","string"],["maturity_level","string"],["error","struct"],["details","string"],["event_type","string"]]}};
+  const COLDOC = {"transaction_id": "POS transaction: <store>-<yyyymmdd>-<n>", "line_number": "Line within the transaction or shipment", "store_id": "Store code, S001 to S025", "sku": "Product code, e.g. SKU00042; SKU99999 is the seeded unknown", "quantity": "Units", "unit_price": "Shelf price per unit", "unit_cost": "Supplier cost per unit", "sold_at": "Sale time; stores open 07:00 to 22:00", "shipment_id": "DC shipment: SH-<store>-<ship yyyymmdd>", "event_type": "SHIPPED or RECEIVED", "event_date": "Date of this event", "ship_date": "Date the DC shipped; on both events", "received_date": "Date the store received; empty until RECEIVED", "delivery_id": "Supplier delivery: DL-<store>-<yyyymmdd>-<BAK|DAI>", "delivered_date": "Date the supplier delivered", "supplier": "Golden Crust Bakery or Prairie Dairy Co-op", "reason": "DAMAGE or EXPIRY", "write_off_date": "Date written off, at close", "count_date": "Date counted, at close", "counted_qty": "Units counted on the shelf", "count_type": "FULL (day-0 count) or CYCLE (weekly category count)", "product_name": "Brand, item and size", "category": "Produce, Dairy, Bakery, Meat, Frozen, Pantry, Beverages, Household", "shelf_life_days": "Days sellable after receipt", "extract_date": "Date of the master data extract", "store_name": "Banner, city and store number", "banner": "Northfield Market, Express or Fresh", "city": "City", "province": "BC, AB, SK or MB", "store_size": "small, medium or large; sets daily traffic", "_rescued_data": "Values that didn't fit the schema (Auto Loader); empty so far", "source_file": "Landing file the row came from", "load_ts": "When bronze loaded the row", "__START_AT": "Version valid from (extract_date)", "__END_AT": "Version valid until; NULL = current", "movement_date": "Date the stock moved", "movement_type": "SALE, DC_RECEIPT, SUPPLIER_DELIVERY, WRITE_OFF_DAMAGE, WRITE_OFF_EXPIRY", "reference_id": "Transaction, shipment or delivery ID; NULL for write-offs", "source": "Bronze table the row came from", "reject_reason": "MISSING_KEY, INVALID_VALUE or UNKNOWN_SKU", "raw_record": "The bronze row as JSON, values as received", "rejected_at": "When silver rejected the row", "inventory_date": "Business day", "on_hand_qty": "Last count + receipts − sales − write-offs since", "in_transit_qty": "Shipped by the DC, not yet received", "sold_qty": "Units sold that day", "received_qty": "DC receipts plus supplier deliveries that day", "written_off_qty": "Units written off that day", "count_variance_qty": "Counted − expected on-hand, on count days", "days_since_last_count": "Days since this SKU was last counted", "days_of_supply": "On-hand ÷ average daily sales over 28 days", "alert_date": "Business day", "alert_type": "OUT_OF_STOCK or OVERSTOCK", "date": "Calendar date", "day_of_week": "Mon to Sun", "week_start_date": "Monday of the week", "month": "Month number", "year": "Year", "valid_from": "Version valid from", "valid_to": "Version valid until; NULL = current", "is_current": "True for the current version", "on_hand": "Units on hand at close: last count + net movements since", "in_transit": "DC units shipped but not yet received", "expired_qty": "Units written off as expired that day", "damaged_qty": "Units written off as damaged that day", "count_variance": "Counted − expected on-hand from the previous count: the shrink signal", "last_count_date": "Most recent count up to this day (day-0 count included)", "days_since_count": "Days since last_count_date", "avg_daily_sales_28d": "Average units sold per day over the last 28 days", "metric_value": "Value that triggered the alert (on-hand, days of supply or days since count)", "threshold": "Threshold it crossed, from alert_threshold", "low_days_of_supply": "LOW when days of supply is below this", "overstock_days_of_supply": "OVERSTOCK when days of supply is above this…", "overstock_min_excess_units": "…and on-hand exceeds that cover by at least this many units", "stale_count_days": "STALE_COUNT when days since count is above this", "business_date": "POS business date of the expected file", "file_landed": "True once the store's POS file for the date has loaded", "loaded_at": "When the file loaded into bronze", "quarter": "Calendar quarter", "month_name": "Month name", "week_of_year": "ISO week number", "day_name": "Day of the week", "is_weekend": "Saturday or Sunday", "is_complete": "True when every source has landed for the day; the latest complete day is 'today'"};
+  const COLDOC_OVERRIDES = {"inventory_movement.quantity":"Signed units: + receipts, − sales and write-offs","shipment_line.event_type":"Latest event: SHIPPED (in transit) or RECEIVED","shipment_line.event_date":"Date of the latest event"};
+
+  // ---------- layout ----------
+  const W = 172, H = 48, PITCH = 62, COLGAP = 60, TOP = 70, LEFT = 20;
+  const byId = Object.fromEntries(NODES.map(n => [n.id, n]));
+  const maxRows = Math.max(...LAYERS.map(l => NODES.filter(n => n.layer === l.id).length));
+  LAYERS.forEach((layer, c) => {
+    const col = NODES.filter(n => n.layer === layer.id);
+    const offset = (maxRows - col.length) * PITCH / 2;
+    col.forEach((n, r) => { n.x = LEFT + c * (W + COLGAP); n.y = TOP + offset + r * PITCH; });
+  });
+  const EDGES = NODES.flatMap(n => n.from.map(([src, type]) => ({ src, dst: n.id, type })));
+  const parents = id => EDGES.filter(e => e.dst === id).map(e => e.src);
+  const children = id => EDGES.filter(e => e.src === id).map(e => e.dst);
+
+  const svgW = LEFT * 2 + LAYERS.length * W + (LAYERS.length - 1) * COLGAP;
+  const svgH = TOP + maxRows * PITCH + 10;
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs = {}, parent) => {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+
+  const allLive = NODES.every(n => n.status === "live");
+  document.getElementById("lin-status").hidden = allLive;
+  const svg = document.getElementById("lin-svg");
+  svg.setAttribute("viewBox", `0 0 ${svgW} ${svgH}`);
+  const defs = el("defs", {}, svg);
+  const EDGE_COLOUR = { data: "--e-data", lookup: "--e-policy", reject: "--e-reject" };
+  const markerUrl = (type, lit) => `url(#lin-arrow-${type}${lit ? "-hi" : ""})`;
+  for (const [type, colour] of Object.entries(EDGE_COLOUR)) for (const lit of [false, true]) {
+    const m = el("marker", { id: `lin-arrow-${type}${lit ? "-hi" : ""}`, viewBox: "-2 -2 12 12", refX: 7, refY: 4,
+      markerWidth: 9.6, markerHeight: 9.6, orient: "auto-start-reverse" }, defs);
+    el("path", { d: "M0,0 L8,4 L0,8 z", fill: `var(${colour})`,
+      ...(lit ? { stroke: "var(--accent)", "stroke-width": 1.4, "stroke-linejoin": "round" } : {}) }, m);
+  }
+
+  LAYERS.forEach((layer, c) => {
+    const x = LEFT + c * (W + COLGAP);
+    el("rect", { class: "band", x: x - 10, y: 8, width: W + 20, height: svgH - 16, rx: 10, fill: `var(--${layer.tone})` }, svg);
+    const name = el("text", { class: "colhead-name", x, y: 32, fill: `var(--${layer.tone})` }, svg);
+    name.textContent = layer.name;
+    const sub = el("text", { class: "colhead-sub", x, y: 48 }, svg);
+    sub.textContent = layer.sub;
+  });
+
+  const haloLayer = el("g", {}, svg);
+  const edgeLayer = el("g", {}, svg);
+  EDGES.forEach(e => {
+    const a = byId[e.src], b = byId[e.dst];
+    let d;
+    if (a.layer === b.layer) {           // same-column dependency: loop out to the right
+      const x = a.x + W, y1 = a.y + H / 2, y2 = b.y + H / 2;
+      d = `M${x},${y1} C${x + 34},${y1} ${x + 34},${y2} ${x + 2},${y2}`;
+    } else {
+      const x1 = a.x + W, y1 = a.y + H / 2, x2 = b.x - 2, y2 = b.y + H / 2, k = (x2 - x1) / 2;
+      d = `M${x1},${y1} C${x1 + k},${y1} ${x2 - k},${y2} ${x2},${y2}`;
+    }
+    e.halo = el("path", { class: "edge-halo", d }, haloLayer);
+    e.path = el("path", { class: `edge ${e.type}`, d, "marker-end": markerUrl(e.type) }, edgeLayer);
+  });
+
+  const nodeLayer = el("g", {}, svg);
+  NODES.forEach(n => {
+    const g = el("g", { class: `node ${n.status}`, tabindex: 0, role: "button",
+      "aria-label": `${n.label}, ${n.kind}, ${STATUS_TEXT[n.status]}` }, nodeLayer);
+    const tone = LAYERS.find(l => l.id === n.layer).tone;
+    el("rect", { class: "box", x: n.x, y: n.y, width: W, height: H, rx: 8,
+      fill: n.status === "planned" ? "var(--surface)" : `color-mix(in srgb, var(--${tone}) 10%, var(--surface))` }, g);
+    const label = el("text", { class: "nlabel", x: n.x + 12, y: n.y + 20 }, g);
+    label.textContent = n.label;
+    const kind = el("text", { class: "nkind", x: n.x + 12, y: n.y + 37 }, g);
+    kind.textContent = n.kind;
+    el("circle", { class: `dot ${n.status}`, cx: n.x + W - 12, cy: n.y + 14, r: 4 }, g);
+    n.g = g;
+    g.addEventListener("click", ev => { ev.stopPropagation(); select(n.id); });
+    g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(n.id); } });
+  });
+  svg.addEventListener("click", () => select(null));
+
+  // ---------- state ----------
+  let selected = null;
+  const shown = { live: true, branch: true, planned: true };
+
+  function lineage(id) {
+    const up = new Set(), down = new Set();
+    const walk = (start, next, seen) => { for (const p of next(start)) if (!seen.has(p)) { seen.add(p); walk(p, next, seen); } };
+    walk(id, parents, up); walk(id, children, down);
+    return { up, down };
+  }
+
+  let colQuery = "";
+  const columnsOf = id => SCHEMAS[id]?.columns ?? [];
+  const matchingColumns = id => colQuery ? columnsOf(id).filter(([c]) => c.toLowerCase().includes(colQuery)) : [];
+  const colDoc = (id, col) => COLDOC_OVERRIDES[`${id}.${col}`] ?? COLDOC[col] ?? "";
+
+  function render() {
+    const lin = selected ? lineage(selected) : null;
+    const inLin = id => !lin || id === selected || lin.up.has(id) || lin.down.has(id);
+    NODES.forEach(n => {
+      const match = matchingColumns(n.id).length > 0;
+      n.g.classList.toggle("sel", n.id === selected);
+      n.g.classList.toggle("dim", !inLin(n.id));
+      n.g.classList.toggle("match", !!colQuery && match && n.id !== selected);
+      n.g.classList.toggle("faded", !shown[n.status] || (!!colQuery && !match));
+    });
+    EDGES.forEach(e => {
+      const on = lin && inLin(e.src) && inLin(e.dst) &&
+        ((lin.up.has(e.src) || e.src === selected) && (lin.up.has(e.dst) || e.dst === selected) ||
+         (lin.down.has(e.dst) || e.dst === selected) && (lin.down.has(e.src) || e.src === selected));
+      e.path.classList.toggle("hi", !!on);
+      e.path.classList.toggle("dim", !!lin && !on);
+      e.halo.classList.toggle("on", !!on);
+      e.path.setAttribute("marker-end", markerUrl(e.type, !!on));
+    });
+    renderPanel();
+  }
+
+  function select(id) { selected = id; render(); }
+
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const linkList = ids => ids.length
+    ? `<div class="links">${ids.map(i => `<button class="link" data-go="${i}">${esc(byId[i].label)}</button>`).join("")}</div>`
+    : `<p class="hint">None</p>`;
+
+  function columnsTable(n) {
+    const schema = SCHEMAS[n.id];
+    if (!schema) return "";
+    const keys = new Set(schema.keys);
+    const hits = new Set(matchingColumns(n.id).map(([c]) => c));
+    const source = n.layer === "landing" ? "as written by the generator"
+      : n.status === "planned" ? "planned, may change" : "from Unity Catalog";
+    return `<div><h3>Columns (${schema.columns.length}) · ${source}</h3><div class="cols-wrap"><table class="cols">
+      <thead><tr><th>Column</th><th>Type</th><th>Meaning</th></tr></thead><tbody>
+      ${schema.columns.map(([c, t]) => `<tr class="${hits.has(c) ? "hit" : ""}">
+        <td class="cname">${esc(c)}${keys.has(c) ? '<span class="keytag">key</span>' : ""}</td>
+        <td class="ctype">${esc(t)}</td><td class="cdoc">${esc(colDoc(n.id, c))}</td></tr>`).join("")}
+      </tbody></table></div></div>`;
+  }
+
+  function renderPanel() {
+    const panel = document.getElementById("lin-panel");
+    if (!selected && colQuery) {
+      const hits = NODES.filter(n => matchingColumns(n.id).length);
+      panel.innerHTML = `
+        <div><h3>Columns matching “${esc(colQuery)}”</h3>
+        <p class="hint">${hits.length} of ${NODES.filter(n => SCHEMAS[n.id]).length} tables and files. Click one to see its full schema.</p></div>
+        ${hits.length ? `<div class="match-list">${hits.map(n => `<div><button class="link" data-go="${n.id}">${esc(n.label)}</button>
+          <span class="mono">${matchingColumns(n.id).map(([c, t]) => `${esc(c)} <span class="hint">${esc(t)}</span>`).join(", ")}</span></div>`).join("")}</div>`
+          : `<p>No column contains “${esc(colQuery)}”.</p>`}`;
+    } else if (!selected) {
+      const count = s => NODES.filter(n => n.status === s).length;
+      panel.innerHTML = `
+        <div><h3>Overview</h3><p>Click a table or folder to trace where its data comes from and where it goes.</p></div>
+        ${allLive ? "" : `<div class="stats">
+          <div class="stat"><b style="color:var(--live)">${count("live")}</b><span>Live in dev</span></div>
+          <div class="stat"><b style="color:var(--branch)">${count("branch")}</b><span>Built on branch</span></div>
+          <div class="stat"><b style="color:var(--planned)">${count("planned")}</b><span>Planned</span></div>
+        </div>`}
+        <div><h3>Edges</h3><div class="legend">
+          <div><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" stroke="var(--e-data)"/></svg>Data flow</div>
+          <div><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" stroke="var(--e-policy)"/></svg>Lookup (SKU check, thresholds, row filter, mask)</div>
+          <div><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" stroke="var(--e-reject)"/></svg>Failed rows to rejects</div>
+          <div><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" stroke="var(--accent)" stroke-width="6.5" opacity=".8"/><line x1="0" y1="4" x2="34" y2="4" stroke="var(--e-data)"/></svg>Outlined: on the selected table's lineage</div>
+        </div></div>
+        <p class="hint">Orchestration: a file landing in <code>pos/</code> starts <code>grocery_etl</code> after 2 minutes of quiet; the other sources load on the same run.</p>`;
+    } else {
+      const n = byId[selected];
+      const { up, down } = lineage(n.id);
+      panel.innerHTML = `
+        <div class="meta"><span class="pill ${n.status}">${STATUS_TEXT[n.status]}</span><span class="pill">${esc(n.kind)}</span></div>
+        <h2>${esc(n.name)}</h2>
+        <p>${esc(n.what)}</p>
+        ${n.key ? `<div><h3>Key</h3><p class="mono">${esc(n.key)}</p></div>` : ""}
+        ${columnsTable(n)}
+        ${n.file ? `<div><h3>Defined in</h3><p class="mono">${esc(n.file)}</p></div>` : ""}
+        ${n.notes.length ? `<div><h3>Notes</h3><ul>${n.notes.map(t => `<li>${esc(t)}</li>`).join("")}</ul></div>` : ""}
+        <div><h3>Reads from</h3>${linkList(parents(n.id))}</div>
+        <div><h3>Feeds</h3>${linkList(children(n.id))}</div>
+        <p class="hint">${up.size} upstream · ${down.size} downstream · <button class="link" data-go="">Clear</button></p>`;
+    }
+    panel.querySelectorAll("[data-go]").forEach(b =>
+      b.addEventListener("click", () => select(b.dataset.go || null)));
+  }
+
+  document.querySelectorAll("#lin-status .chip").forEach(chip => chip.addEventListener("click", () => {
+    const s = chip.dataset.status;
+    shown[s] = !shown[s];
+    chip.setAttribute("aria-pressed", String(shown[s]));
+    render();
+  }));
+
+  document.getElementById("lin-search").addEventListener("input", ev => {
+    colQuery = ev.target.value.trim().toLowerCase();
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

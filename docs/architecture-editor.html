@@ -1,0 +1,1250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture Diagram Editor</title>
+<meta name="description" content="Editor for the architecture diagram on architecture.html. Saves assets/architecture-diagram.js.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/diagram.css">
+<style>
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.45 var(--font-body);
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid var(--select); outline-offset: 1px; }
+[hidden] { display: none !important; }
+
+/* toolbar */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--line); }
+.brand { font: 600 15px var(--font-title); letter-spacing: -.01em; margin-right: 6px; }
+.group { display: flex; align-items: center; gap: 2px; }
+.btn { background: none; border: 1px solid transparent; border-radius: 6px; padding: 5px 9px; cursor: pointer; white-space: nowrap; }
+.btn:hover:not(:disabled) { background: var(--zone); }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn.primary { background: var(--ink); color: var(--card); }
+.btn.primary:hover { background: var(--ink); opacity: .88; }
+.zoom { min-width: 46px; text-align: center; font-variant-numeric: tabular-nums; color: var(--soft); }
+.toggle { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--soft); }
+.status { margin-left: auto; color: var(--soft); }
+.status.dirty { color: var(--warn); }
+.bar a { color: var(--ink); }
+
+.bar { grid-row: 1; }
+.banner { grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; background: var(--hotbg); border-bottom: 1px solid var(--line); }
+
+/* layout */
+.layout { grid-row: 3; display: grid; grid-template-columns: 208px minmax(0, 1fr) 300px; min-height: 0; }
+.side { background: var(--card); overflow-y: auto; padding: 12px; }
+.palette { border-right: 1px solid var(--line); }
+.props { border-left: 1px solid var(--line); }
+.side h2 { font: 600 11px var(--font-body); text-transform: uppercase; letter-spacing: .08em; color: var(--soft); margin: 14px 0 8px; }
+.side h2:first-child { margin-top: 0; }
+.pal-shapes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.pal-item { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--card); cursor: grab; font-size: 11.5px; color: var(--soft); user-select: none; }
+.pal-item:hover { border-color: var(--select); color: var(--ink); }
+.pal-item svg { width: 26px; height: 26px; fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.pal-icons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.pal-icons .pal-item { padding: 6px 2px; }
+.pal-icons .pal-item svg { width: 22px; height: 22px; }
+.note { color: var(--soft); font-size: 12px; margin: 6px 0 0; }
+
+/* stage */
+.stage { position: relative; overflow: hidden; }
+#canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; user-select: none; }
+#canvas.panning, #canvas.space { cursor: grab; }
+#canvas.panning { cursor: grabbing; }
+#canvas [data-s] { cursor: move; }
+#canvas .edge-hit, #canvas .elbl { cursor: pointer; }
+#canvas .ztitle, #canvas .lbl, #canvas .dtext { user-select: none; }
+.page { fill: var(--card); stroke: var(--line); }
+.gridline { stroke: var(--line); stroke-opacity: .45; stroke-width: 1; vector-effect: non-scaling-stroke; fill: none; }
+.ov * { vector-effect: non-scaling-stroke; }
+.sel-box { fill: none; stroke: var(--select); stroke-width: 1.5; stroke-dasharray: 5 3; pointer-events: none; }
+.sel-edge { fill: none; stroke: var(--select); stroke-width: 6; stroke-opacity: .28; pointer-events: none; }
+.handle { fill: var(--card); stroke: var(--select); stroke-width: 1.5; }
+.h-end { fill: var(--card); stroke: var(--select); stroke-width: 2; cursor: crosshair; }
+.h-end.on { fill: var(--select); }
+.h-wp { fill: var(--select); stroke: var(--card); stroke-width: 1; cursor: move; }
+.h-mid { fill: var(--select); fill-opacity: .35; stroke: none; cursor: copy; }
+.cp { stroke: var(--select); stroke-width: 1.6; fill: none; pointer-events: none; }
+.cp-hit { fill: transparent; cursor: crosshair; }
+.cp-on { fill: var(--select); stroke: var(--card); stroke-width: 1.5; pointer-events: none; }
+.target { fill: var(--select); fill-opacity: .07; stroke: var(--select); stroke-width: 2; pointer-events: none; }
+.guide { stroke: var(--hot); stroke-width: 1; pointer-events: none; }
+.marquee { fill: var(--select); fill-opacity: .08; stroke: var(--select); stroke-width: 1; pointer-events: none; }
+#inline { position: absolute; z-index: 2; resize: none; overflow: hidden; border: 1.5px solid var(--select); border-radius: 4px;
+  background: var(--card); color: var(--ink); font-family: var(--font-title); font-weight: 500; line-height: 1.15; padding: 2px 4px; }
+
+/* properties */
+.props h3 { font: 600 16px var(--font-title); margin: 0 0 2px; overflow-wrap: anywhere; }
+.props .kind { color: var(--soft); margin: 0 0 10px; }
+.f { display: grid; gap: 3px; margin: 0 0 9px; }
+.f > span { font-size: 11.5px; color: var(--soft); }
+.f input, .f select, .f textarea { width: 100%; border: 1px solid var(--line); border-radius: 6px; background: var(--card); padding: 5px 7px; }
+.f textarea { resize: vertical; min-height: 54px; }
+.f input[aria-invalid="true"] { border-color: var(--warn); }
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.row4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.err { color: var(--warn); font-size: 12px; margin: -4px 0 8px; }
+.acts { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 12px; }
+.acts .btn { border-color: var(--line); }
+.icons { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-bottom: 10px; }
+.icons button { aspect-ratio: 1; border: 1px solid var(--line); border-radius: 6px; background: var(--card); cursor: pointer; padding: 3px; }
+.icons button[aria-pressed="true"] { border-color: var(--select); background: color-mix(in srgb, var(--select) 14%, var(--card)); }
+.icons svg { width: 100%; height: 100%; fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.props ul { margin: 0 0 10px; padding-left: 18px; }
+.props li { margin-bottom: 3px; }
+.keys { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 12px; color: var(--soft); }
+.keys kbd { font: 11px var(--font-mono); color: var(--ink); white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 40%; }
+  .palette { display: none; }
+  .props { border-left: 0; border-top: 1px solid var(--line); }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <span class="brand">Architecture editor</span>
+  <div class="group">
+    <button class="btn" id="b-open" title="Load a diagram file into the editor; Save still writes to docs/assets (⌘O)">Open…</button>
+    <button class="btn primary" id="b-save" title="Save (⌘S)">Save</button>
+    <button class="btn" id="b-saveas" title="Pick the repo's docs folder again, then save (⇧⌘S)">Change folder…</button>
+  </div>
+  <div class="group">
+    <button class="btn" id="b-undo" title="Undo (⌘Z)">Undo</button>
+    <button class="btn" id="b-redo" title="Redo (⇧⌘Z)">Redo</button>
+  </div>
+  <div class="group">
+    <button class="btn" id="b-dup" title="Duplicate (⌘D)">Duplicate</button>
+    <button class="btn" id="b-del" title="Delete (Delete or Backspace)">Delete</button>
+    <button class="btn" id="b-front" title="Bring to front (⇧⌘])">Front</button>
+    <button class="btn" id="b-back" title="Send to back (⇧⌘[)">Back</button>
+  </div>
+  <div class="group">
+    <button class="btn" id="b-zout" title="Zoom out (⌘−)" aria-label="Zoom out">−</button>
+    <span class="zoom" id="zoom">100%</span>
+    <button class="btn" id="b-zin" title="Zoom in (⌘+)" aria-label="Zoom in">+</button>
+    <button class="btn" id="b-fit" title="Fit page (⌘0)">Fit</button>
+  </div>
+  <label class="toggle"><input type="checkbox" id="o-grid" checked> Grid</label>
+  <label class="toggle" title="Hold Alt while dragging to place freely"><input type="checkbox" id="o-snap" checked> Snap</label>
+  <span class="status" id="status" role="status"></span>
+  <a href="architecture.html" target="_blank" rel="noopener">Open page ↗</a>
+</header>
+<div class="banner" id="banner" hidden></div>
+<div class="layout">
+  <aside class="side palette" aria-label="Shapes">
+    <h2>Shapes</h2>
+    <div class="pal-shapes">
+      <div class="pal-item" draggable="true" data-add="zone" title="Zone: a labelled area that carries its contents when moved">
+        <svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M5 8h6"/></svg>Zone</div>
+      <div class="pal-item" draggable="true" data-add="text" title="Free text">
+        <svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></svg>Text</div>
+    </div>
+    <h2>Components</h2>
+    <div class="pal-icons" id="pal-icons"></div>
+    <p class="note">Drag onto the canvas, or click to add in the middle.</p>
+    <h2>New connectors</h2>
+    <label class="f"><span>Type</span><select id="new-type"></select></label>
+    <label class="f"><span>Route</span><select id="new-route"></select></label>
+    <p class="note">Hover a shape and drag from one of its connection points (×) to another shape.</p>
+  </aside>
+  <main class="stage" id="stage">
+    <svg id="canvas" class="diagram" aria-label="Diagram canvas"></svg>
+    <textarea id="inline" hidden spellcheck="false" aria-label="Edit text"></textarea>
+  </main>
+  <aside class="side props" id="props" aria-label="Properties"></aside>
+</div>
+
+<script src="assets/diagram.js"></script>
+<script>
+// Load the diagram data with a fresh URL each time, so a browser cache never serves a copy older than the editor's last save.
+function loadDiagramData(then) {
+  const script = Object.assign(document.createElement("script"), { src: `assets/architecture-diagram.js?v=${Date.now()}` });
+  script.onload = then;
+  script.onerror = then;
+  document.head.append(script);
+}
+
+function startEditor() {
+"use strict";
+const D = window.Diagram;
+const FILE_NAME = "architecture-diagram.js";
+const HEADER = "// Architecture diagram shown on docs/architecture.html.\n// Edit with docs/architecture-editor.html, which saves this file.\n";
+const DRAFT_KEY = "architecture-editor-draft";
+const ID_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const $ = id => document.getElementById(id);
+const esc = D.esc;
+const clone = o => JSON.parse(JSON.stringify(o));
+const round = v => Math.round(v);
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+// ---------- state ----------
+let model = clone(window.ARCHITECTURE_DIAGRAM || { width: 1000, height: 640, grid: 10, shapes: [], edges: [] });
+let savedJSON = JSON.stringify(model);
+let sel = new Set();          // ids of selected shapes and edges (ids are unique across both)
+let view = { x: 0, y: 0, k: 1 };
+let geo = {};                 // edge geometry from the last render
+let drag = null;              // current pointer interaction
+let hover = null;             // {shape} under the pointer when idle
+let guides = [];              // alignment guides while dragging: {x} or {y}
+let target = null;            // drop target while dragging a connector end
+let spaceDown = false;
+let clipboard = null;
+let lastNudge = 0;
+const undoStack = [], redoStack = [];
+const opts = { grid: true, snap: true };
+
+const shapeById = id => model.shapes.find(s => s.id === id);
+const edgeById = id => model.edges.find(e => e.id === id);
+const grid = () => model.grid || 10;
+const snapV = v => Math.round(v / grid()) * grid();
+const selShapes = () => model.shapes.filter(s => sel.has(s.id));
+const selEdges = () => model.edges.filter(e => sel.has(e.id));
+const allIds = () => new Set([...model.shapes.map(s => s.id), ...model.edges.map(e => e.id)]);
+function newId(base) {
+  const ids = allIds();
+  let n = 1;
+  while (ids.has(`${base}${n}`)) n++;
+  return `${base}${n}`;
+}
+
+// ---------- history ----------
+function checkpoint() {
+  undoStack.push(JSON.stringify(model));
+  if (undoStack.length > 300) undoStack.shift();
+  redoStack.length = 0;
+}
+function restore(json) {
+  model = JSON.parse(json);
+  const ids = allIds();
+  sel = new Set([...sel].filter(id => ids.has(id)));
+  changed();
+}
+function undo() { if (undoStack.length) { redoStack.push(JSON.stringify(model)); restore(undoStack.pop()); } }
+function redo() { if (redoStack.length) { undoStack.push(JSON.stringify(model)); restore(redoStack.pop()); } }
+
+// ---------- canvas setup ----------
+const svg = $("canvas"), stage = $("stage");
+svg.innerHTML = `<defs><pattern id="gridpat" patternUnits="userSpaceOnUse" width="10" height="10"><path class="gridline" d="M10 0H0V10"/></pattern></defs>
+  <g id="vp"><rect class="page" id="page"/><rect id="gridrect" x="-5000" y="-5000" width="12000" height="12000" fill="url(#gridpat)" pointer-events="none"/>
+  <g id="content"></g><g id="overlay" class="ov"></g></g>`;
+const vp = $("vp"), content = $("content"), overlay = $("overlay");
+
+function toWorld(ev) {
+  const r = svg.getBoundingClientRect();
+  return [(ev.clientX - r.left - view.x) / view.k, (ev.clientY - r.top - view.y) / view.k];
+}
+
+let drawQueued = false;
+function scheduleDraw() {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; draw(); });
+}
+function draw() {
+  vp.setAttribute("transform", `translate(${view.x} ${view.y}) scale(${view.k})`);
+  const page = $("page");
+  page.setAttribute("width", model.width); page.setAttribute("height", model.height);
+  const g = grid(), pat = $("gridpat");
+  pat.setAttribute("width", g); pat.setAttribute("height", g);
+  pat.firstChild.setAttribute("d", `M${g} 0H0V${g}`);
+  $("gridrect").style.display = opts.grid ? "" : "none";
+  const out = D.render(model, { prefix: "ed", hit: true });
+  content.innerHTML = out.markup;
+  geo = out.geometry;
+  drawOverlay();
+  $("zoom").textContent = `${Math.round(view.k * 100)}%`;
+  $("b-undo").disabled = !undoStack.length;
+  $("b-redo").disabled = !redoStack.length;
+  const none = sel.size === 0;
+  for (const id of ["b-dup", "b-del", "b-front", "b-back"]) $(id).disabled = none;
+}
+
+function drawOverlay() {
+  const k = view.k, hs = 4 / k;
+  let o = "";
+  const box = b => `<rect class="sel-box" x="${b.x - 3 / k}" y="${b.y - 3 / k}" width="${b.w + 6 / k}" height="${b.h + 6 / k}"/>`;
+  const handle = (x, y, attrs, cls = "handle") => `<rect class="${cls}" x="${x - hs}" y="${y - hs}" width="${hs * 2}" height="${hs * 2}" ${attrs}/>`;
+  const single = sel.size === 1;
+  for (const s of selShapes()) {
+    const b = D.bounds(s);
+    o += box(b);
+    if (!single) continue;
+    if (s.type === "zone") {
+      const pts = { nw: [b.x, b.y], n: [b.x + b.w / 2, b.y], ne: [b.x + b.w, b.y], e: [b.x + b.w, b.y + b.h / 2],
+        se: [b.x + b.w, b.y + b.h], s: [b.x + b.w / 2, b.y + b.h], sw: [b.x, b.y + b.h], w: [b.x, b.y + b.h / 2] };
+      for (const [dir, [x, y]] of Object.entries(pts)) o += handle(x, y, `data-h="resize" data-id="${esc(s.id)}" data-dir="${dir}" style="cursor:${dir}-resize"`);
+    } else if (s.type === "node") {
+      const pts = { nw: [b.x, b.y], ne: [b.x + b.w, b.y], se: [b.x + b.w, b.y + b.h], sw: [b.x, b.y + b.h] };
+      for (const [dir, [x, y]] of Object.entries(pts)) o += handle(x, y, `data-h="resize" data-id="${esc(s.id)}" data-dir="${dir}" style="cursor:${dir}-resize"`);
+    }
+  }
+  for (const e of selEdges()) {
+    const g = geo[e.id];
+    if (!g) continue;
+    o += `<path class="sel-edge" d="${g.d}"/>`;
+    if (!single) continue;
+    const ctrl = [g.start, ...(e.points || []), g.tip];
+    ctrl.slice(0, -1).forEach((p, i) => {
+      const q = ctrl[i + 1];
+      const m = (e.points || []).length ? [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2] : g.mid;
+      o += `<circle class="h-mid" cx="${m[0]}" cy="${m[1]}" r="${4.5 / k}" data-h="mid" data-id="${esc(e.id)}" data-i="${i}"><title>Drag to add a bend</title></circle>`;
+    });
+    (e.points || []).forEach((p, i) => o += handle(p[0], p[1], `data-h="wp" data-id="${esc(e.id)}" data-i="${i}"`, "h-wp"));
+    for (const which of ["from", "to"]) {
+      const p = which === "from" ? g.start : g.end, on = !!(e[which] && e[which].id && shapeById(e[which].id));
+      o += `<circle class="h-end${on ? " on" : ""}" cx="${p[0]}" cy="${p[1]}" r="${5.5 / k}" data-h="end" data-id="${esc(e.id)}" data-which="${which}"><title>Drag to reconnect</title></circle>`;
+    }
+  }
+  // Connection points on the hovered shape, or on the drop target while dragging a connector end.
+  const cpShape = target ? target.shape : hover && !drag ? hover : null;
+  if (cpShape) {
+    const b = D.bounds(cpShape);
+    if (target) o += `<rect class="target" x="${b.x - 2 / k}" y="${b.y - 2 / k}" width="${b.w + 4 / k}" height="${(D.sides(cpShape).s[0][1] - b.y) + 4 / k}" rx="${4 / k}"/>`;
+    const c = 3.5 / k;
+    for (const cp of D.connectionPoints(cpShape)) {
+      const [x, y] = cp.p;
+      o += `<path class="cp" d="M${x - c},${y - c}L${x + c},${y + c}M${x - c},${y + c}L${x + c},${y - c}"/>`;
+      if (!drag) o += `<circle class="cp-hit" cx="${x}" cy="${y}" r="${7 / k}" data-h="cp" data-id="${esc(cpShape.id)}" data-side="${cp.side}" data-t="${cp.t}"><title>Drag to connect</title></circle>`;
+    }
+    if (target && target.point) o += `<circle class="cp-on" cx="${target.point[0]}" cy="${target.point[1]}" r="${5 / k}"/>`;
+  }
+  for (const gd of guides) {
+    o += gd.x != null ? `<line class="guide" x1="${gd.x}" x2="${gd.x}" y1="-2000" y2="4000"/>` : `<line class="guide" y1="${gd.y}" y2="${gd.y}" x1="-2000" x2="4000"/>`;
+  }
+  if (drag && drag.kind === "marquee" && drag.moved) {
+    const r = rectOf(drag.start, drag.cur);
+    o += `<rect class="marquee" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>`;
+  }
+  overlay.innerHTML = o;
+}
+const rectOf = (a, b) => ({ x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), w: Math.abs(a[0] - b[0]), h: Math.abs(a[1] - b[1]) });
+
+// ---------- hit testing ----------
+// The connectable shape under p: nodes (tile and label) first, then the smallest zone containing p.
+function shapeAt(p, pad = 4 / view.k) {
+  const inBox = (x0, y0, x1, y1) => p[0] >= x0 - pad && p[0] <= x1 + pad && p[1] >= y0 - pad && p[1] <= y1 + pad;
+  const nodes = model.shapes.filter(s => s.type === "node").reverse();
+  for (const s of nodes) {
+    const b = D.bounds(s), bottom = D.sides(s).s[0][1];
+    if (inBox(b.x, b.y, b.x + b.w, bottom)) return s;
+  }
+  const zones = model.shapes.filter(s => s.type === "zone").sort((a, b) => a.w * a.h - b.w * b.h);
+  return zones.find(z => inBox(z.x, z.y, z.x + z.w, z.y + z.h)) || null;
+}
+function nearZoneOutline(z, p) { return D.nearestOnOutline(z, p).dist <= 24 / view.k; }
+
+// Where a dragged connector end lands: a fixed point, a floating attachment, or a free point.
+function findTarget(p, free) {
+  const s = free ? null : shapeAt(p);
+  if (!s) {
+    const q = opts.snap && !free ? [snapV(p[0]), snapV(p[1])] : [round(p[0]), round(p[1])];
+    return { end: { x: q[0], y: q[1] }, shape: null };
+  }
+  const tol = 10 / view.k;
+  let best = null;
+  for (const cp of D.connectionPoints(s)) {
+    const d = dist(cp.p, p);
+    if (d < tol && (!best || d < best.d)) best = { ...cp, d };
+  }
+  if (best) return { end: { id: s.id, side: best.side, t: best.t }, shape: s, point: best.p };
+  if (s.type === "zone") {
+    const o = D.nearestOnOutline(s, p);
+    if (o.dist <= tol) {
+      const [[x0, y0], [x1, y1]] = D.sides(s)[o.side];
+      let t = o.t;
+      if (opts.snap) t = o.side === "n" || o.side === "s" ? (snapV(x0 + (x1 - x0) * t) - x0) / (x1 - x0) : (snapV(y0 + (y1 - y0) * t) - y0) / (y1 - y0);
+      t = Math.max(0, Math.min(1, +t.toFixed(4)));
+      return { end: { id: s.id, side: o.side, t }, shape: s, point: D.anchorPoint(s, o.side, t) };
+    }
+  }
+  return { end: { id: s.id }, shape: s };
+}
+
+// ---------- moving ----------
+// Shapes that move with the selection: selected shapes plus everything inside a selected zone.
+function movingSet() {
+  const ids = new Set(selShapes().map(s => s.id));
+  const zones = selShapes().filter(s => s.type === "zone");
+  const inside = (a, z) => { const b = D.bounds(a); return b.x >= z.x && b.y >= z.y && b.x + b.w <= z.x + z.w && b.y + b.h <= z.y + z.h; };
+  for (let i = 0; i < zones.length; i++) {
+    for (const s of model.shapes) {
+      if (ids.has(s.id) || !inside(s, zones[i])) continue;
+      ids.add(s.id);
+      if (s.type === "zone") zones.push(s);
+    }
+  }
+  return ids;
+}
+const endMoves = (e, end, ids) => end && (end.id ? ids.has(end.id) : sel.has(e.id));
+function snapshotMove(ids) {
+  const shapes = {}, edges = {};
+  for (const s of model.shapes) if (ids.has(s.id)) shapes[s.id] = [s.x, s.y];
+  for (const e of model.edges) {
+    if (endMoves(e, e.from, ids) && endMoves(e, e.to, ids)) edges[e.id] = clone({ points: e.points || [], from: e.from, to: e.to });
+  }
+  return { shapes, edges };
+}
+function applyMove(orig, dx, dy) {
+  for (const [id, [x, y]] of Object.entries(orig.shapes)) { const s = shapeById(id); s.x = x + dx; s.y = y + dy; }
+  for (const [id, o] of Object.entries(orig.edges)) {
+    const e = edgeById(id);
+    e.points = o.points.map(([x, y]) => [x + dx, y + dy]);
+    for (const w of ["from", "to"]) if (o[w] && o[w].x != null) e[w] = { x: o[w].x + dx, y: o[w].y + dy };
+  }
+}
+// Snap a move: align the primary shape's edges or centre with another shape (showing a guide), else to the grid.
+function snapMove(primary, orig, dx, dy, ids) {
+  guides = [];
+  const s = shapeById(primary);
+  const b0 = D.bounds({ ...s, x: orig.shapes[primary][0], y: orig.shapes[primary][1] });
+  const tol = 6 / view.k;
+  const others = model.shapes.filter(o => !ids.has(o.id)).map(D.bounds);
+  const axis = (pos, size, lines) => {
+    let best = null;
+    for (const v of [pos, pos + size / 2, pos + size]) for (const c of lines) {
+      const d = c - v;
+      if (Math.abs(d) <= tol && (!best || Math.abs(d) < Math.abs(best.d))) best = { d, c };
+    }
+    return best;
+  };
+  const bx = axis(b0.x + dx, b0.w, others.flatMap(o => [o.x, o.x + o.w / 2, o.x + o.w]));
+  if (bx) { dx += bx.d; guides.push({ x: bx.c }); }
+  else { const ref = s.type === "zone" ? b0.x + dx : orig.shapes[primary][0] + dx; dx += snapV(ref) - ref; }  // zones snap their corner, others their anchor
+  const by = axis(b0.y + dy, b0.h, others.flatMap(o => [o.y, o.y + o.h / 2, o.y + o.h]));
+  if (by) { dy += by.d; guides.push({ y: by.c }); }
+  else { const ref = s.type === "zone" ? b0.y + dy : orig.shapes[primary][1] + dy; dy += snapV(ref) - ref; }
+  return [round(dx), round(dy)];
+}
+// Snap a single coordinate (resize edges, waypoints) to another shape's line, else to the grid.
+function snapCoord(v, axisName, exclude) {
+  const tol = 6 / view.k;
+  let best = null;
+  for (const o of model.shapes) {
+    if (o.id === exclude) continue;
+    const b = D.bounds(o);
+    const lines = axisName === "x" ? [b.x, b.x + b.w / 2, b.x + b.w] : [b.y, b.y + b.h / 2, b.y + b.h];
+    for (const c of lines) if (Math.abs(c - v) <= tol && (!best || Math.abs(c - v) < Math.abs(best - v))) best = c;
+  }
+  if (best != null) { guides.push(axisName === "x" ? { x: best } : { y: best }); return best; }
+  return snapV(v);
+}
+
+// ---------- pointer interaction ----------
+svg.addEventListener("pointerdown", ev => {
+  if (inlineEdit) commitInline();
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  const p = toWorld(ev);
+  if (ev.button === 1 || ev.button === 2 || spaceDown) {
+    drag = { kind: "pan", sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y };
+    svg.classList.add("panning");
+    svg.setPointerCapture(ev.pointerId);
+    return;
+  }
+  if (ev.button !== 0) return;
+  if (isDoubleClick(ev) && doubleClick(ev.target)) { ev.preventDefault(); return; }
+  svg.setPointerCapture(ev.pointerId);
+  const h = ev.target.closest("[data-h]");
+  if (h) {
+    const id = h.dataset.id;
+    if (h.dataset.h === "resize") drag = { kind: "resize", id, dir: h.dataset.dir, start: p, orig: clone(shapeById(id)) };
+    else if (h.dataset.h === "end") drag = { kind: "end", id, which: h.dataset.which, start: p };
+    else if (h.dataset.h === "wp") drag = { kind: "wp", id, i: +h.dataset.i, start: p };
+    else if (h.dataset.h === "mid") drag = { kind: "newwp", id, i: +h.dataset.i, start: p };
+    else if (h.dataset.h === "cp") drag = { kind: "connect", from: { id, side: h.dataset.side, t: +h.dataset.t }, start: p };
+    return;
+  }
+  const zoneBg = ev.target.closest(".zone-g");
+  if (ev.altKey && zoneBg) return startMarquee(ev, p);
+  const lbl = ev.target.closest("[data-el]");
+  const ed = !lbl && ev.target.closest("[data-e]");
+  const sh = ev.target.closest("[data-s]");
+  const id = lbl ? lbl.dataset.el : ed ? ed.dataset.e : sh ? sh.dataset.s : null;
+  if (!id) return startMarquee(ev, p);
+  const wasSelected = sel.has(id);
+  if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { if (wasSelected) sel.delete(id); else sel.add(id); }
+  else if (!wasSelected) sel = new Set([id]);
+  renderProps();
+  scheduleDraw();
+  if (!sel.has(id)) return;
+  if (lbl) drag = { kind: "label", id, start: p, orig: clone(edgeById(id).label) };
+  else if (ed) drag = { kind: "edgebody", id, start: p };
+  else drag = { kind: "move", primary: id, start: p, wasSelected, modifier: ev.shiftKey || ev.metaKey || ev.ctrlKey };
+});
+function startMarquee(ev, p) {
+  if (!ev.shiftKey) sel.clear();
+  drag = { kind: "marquee", start: p, cur: p, base: new Set(sel) };
+  renderProps();
+  scheduleDraw();
+}
+
+svg.addEventListener("pointermove", ev => {
+  const p = toWorld(ev);
+  if (!drag) {
+    let s = shapeAt(p);
+    if (s && s.type === "zone" && !nearZoneOutline(s, p)) s = null;
+    if (s !== hover) { hover = s; scheduleDraw(); }
+    return;
+  }
+  const free = ev.altKey || !opts.snap;
+  // Interactions that change the model start after a small movement, so a click never edits.
+  if (!drag.started && drag.kind !== "pan" && drag.kind !== "marquee") {
+    if (dist(p, drag.start) * view.k < 3) return;
+    drag.started = true;
+    checkpoint();
+    beginDrag(p);
+  }
+  guides = [];
+  switch (drag.kind) {
+    case "pan":
+      view.x = drag.vx + ev.clientX - drag.sx;
+      view.y = drag.vy + ev.clientY - drag.sy;
+      break;
+    case "marquee": {
+      drag.cur = p;
+      drag.moved = dist(p, drag.start) * view.k > 3;
+      const r = rectOf(drag.start, p);
+      const inside = b => b.x >= r.x && b.y >= r.y && b.x + b.w <= r.x + r.w && b.y + b.h <= r.y + r.h;
+      sel = new Set(drag.base);
+      for (const s of model.shapes) if (inside(D.bounds(s))) sel.add(s.id);
+      for (const e of model.edges) {
+        const g = geo[e.id];
+        if (!g) continue;
+        const xs = g.poly.map(q => q[0]), ys = g.poly.map(q => q[1]);
+        if (inside({ x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) })) sel.add(e.id);
+      }
+      break;
+    }
+    case "move": {
+      let dx = p[0] - drag.start[0], dy = p[1] - drag.start[1];
+      if (ev.shiftKey && drag.modifier === false) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+      [dx, dy] = free ? [round(dx), round(dy)] : snapMove(drag.primary, drag.orig, dx, dy, drag.ids);
+      applyMove(drag.orig, dx, dy);
+      break;
+    }
+    case "resize": resize(p, free); break;
+    case "end":
+    case "connect": {
+      const e = edgeById(drag.id);
+      target = findTarget(p, ev.altKey);
+      e[drag.which] = target.end;
+      if (!target.shape) target = null;
+      break;
+    }
+    case "wp": {
+      const e = edgeById(drag.id);
+      let q = p;
+      if (!free) {
+        const ctrl = [geo[e.id].start, ...e.points, geo[e.id].tip];
+        const prev = ctrl[drag.i], next = ctrl[drag.i + 2], tol = 6 / view.k;
+        const align = (v, k) => [prev, next].map(n => n[k]).find(c => Math.abs(c - v) <= tol);
+        const ax = align(p[0], 0), ay = align(p[1], 1);
+        q = [ax ?? snapV(p[0]), ay ?? snapV(p[1])];
+      }
+      e.points[drag.i] = [round(q[0]), round(q[1])];
+      break;
+    }
+    case "label": {
+      const e = edgeById(drag.id);
+      e.label = { ...drag.orig, dx: round(drag.orig.dx + p[0] - drag.start[0]), dy: round(drag.orig.dy + p[1] - drag.start[1]) };
+      break;
+    }
+  }
+  scheduleDraw();
+  if (drag.kind !== "pan" && drag.kind !== "marquee") markDirty();
+});
+
+// First real movement of a drag: capture what moves, and turn edge-body drags into bends.
+function beginDrag(p) {
+  if (drag.kind === "move") {
+    drag.ids = movingSet();
+    drag.orig = snapshotMove(drag.ids);
+  } else if (drag.kind === "connect") {
+    const e = { id: newId("e"), type: $("new-type").value, from: drag.from, to: { x: round(p[0]), y: round(p[1]) }, route: $("new-route").value, points: [] };
+    model.edges.push(e);
+    sel = new Set([e.id]);
+    Object.assign(drag, { id: e.id, which: "to", created: true });
+  } else if (drag.kind === "edgebody" || drag.kind === "newwp") {
+    const e = edgeById(drag.id);
+    e.points = e.points || [];
+    let i = drag.i;
+    if (drag.kind === "edgebody") {
+      const g = geo[e.id], ctrl = [g.start, ...e.points, g.tip];
+      let best = Infinity;
+      ctrl.slice(0, -1).forEach((a, j) => { const d = segDist(drag.start, a, ctrl[j + 1]); if (d < best) { best = d; i = j; } });
+    }
+    e.points.splice(i, 0, [round(drag.start[0]), round(drag.start[1])]);
+    Object.assign(drag, { kind: "wp", i });
+  }
+}
+function segDist(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+  return dist(p, [a[0] + dx * t, a[1] + dy * t]);
+}
+
+function resize(p, free) {
+  const s = shapeById(drag.id), o = drag.orig, dir = drag.dir;
+  const sx = v => free ? round(v) : snapCoord(v, "x", s.id), sy = v => free ? round(v) : snapCoord(v, "y", s.id);
+  if (s.type === "zone") {
+    const MIN = 40;
+    let x0 = o.x, y0 = o.y, x1 = o.x + o.w, y1 = o.y + o.h;
+    if (dir.includes("e")) x1 = Math.max(x0 + MIN, sx(p[0]));
+    if (dir.includes("w")) x0 = Math.min(x1 - MIN, sx(p[0]));
+    if (dir.includes("s")) y1 = Math.max(y0 + MIN, sy(p[1]));
+    if (dir.includes("n")) y0 = Math.min(y1 - MIN, sy(p[1]));
+    Object.assign(s, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+  } else if (s.type === "node") {
+    const h = o.s / 2;
+    const fx = dir.includes("e") ? o.x - h : o.x + h, fy = dir.includes("s") ? o.y - h : o.y + h;
+    let size = Math.max(Math.abs(p[0] - fx), Math.abs(p[1] - fy));
+    size = Math.max(24, free ? round(size) : Math.round(size / 4) * 4);
+    s.s = size;
+    s.x = fx + (dir.includes("e") ? size / 2 : -size / 2);
+    s.y = fy + (dir.includes("s") ? size / 2 : -size / 2);
+  }
+}
+
+function endDrag(ev) {
+  if (!drag) return;
+  const d = drag;
+  drag = null;
+  guides = [];
+  target = null;
+  svg.classList.remove("panning");
+  if (d.kind === "move" && !d.started && d.wasSelected && !d.modifier && sel.size > 1) sel = new Set([d.primary]);
+  if (d.kind === "connect" && d.created) {
+    const e = edgeById(d.id), g = geo[e.id];
+    // A connector dropped on nothing and barely dragged is treated as a mis-click.
+    if (!e.to.id && g && dist(g.start, g.end) < 12) { model.edges = model.edges.filter(x => x !== e); sel.clear(); undoStack.pop(); }
+  }
+  if (d.started || d.kind === "marquee") changed();
+  else scheduleDraw();
+}
+svg.addEventListener("pointerup", endDrag);
+svg.addEventListener("pointercancel", endDrag);
+svg.addEventListener("pointerleave", () => { if (!drag && hover) { hover = null; scheduleDraw(); } });
+svg.addEventListener("contextmenu", ev => ev.preventDefault());
+
+// Double-clicks are detected on pointerdown: pointer capture retargets the browser's dblclick to the canvas.
+let lastDown = null;
+function isDoubleClick(ev) {
+  const now = performance.now();
+  const dbl = !!lastDown && now - lastDown.t < 400 && Math.hypot(ev.clientX - lastDown.x, ev.clientY - lastDown.y) < 6;
+  lastDown = dbl ? null : { t: now, x: ev.clientX, y: ev.clientY };
+  return dbl;
+}
+function doubleClick(el) {
+  const h = el.closest('[data-h="wp"]');
+  if (h) {
+    checkpoint();
+    edgeById(h.dataset.id).points.splice(+h.dataset.i, 1);
+    changed();
+    return true;
+  }
+  const lbl = el.closest("[data-el]"), ed = el.closest("[data-e]"), sh = el.closest("[data-s]");
+  if (lbl || ed) { startInline("edge", lbl ? lbl.dataset.el : ed.dataset.e); return true; }
+  if (sh) { startInline("shape", sh.dataset.s); return true; }
+  return false;
+}
+
+svg.addEventListener("wheel", ev => {
+  ev.preventDefault();
+  if (ev.ctrlKey || ev.metaKey) {
+    const r = svg.getBoundingClientRect();
+    zoomAt(view.k * Math.exp(-ev.deltaY * 0.01), ev.clientX - r.left, ev.clientY - r.top);
+  } else {
+    view.x -= ev.shiftKey && !ev.deltaX ? ev.deltaY : ev.deltaX;
+    view.y -= ev.shiftKey && !ev.deltaX ? 0 : ev.deltaY;
+    scheduleDraw();
+  }
+}, { passive: false });
+
+function zoomAt(k, sx, sy) {
+  k = Math.max(0.2, Math.min(4, k));
+  view.x = sx - (sx - view.x) * (k / view.k);
+  view.y = sy - (sy - view.y) * (k / view.k);
+  view.k = k;
+  scheduleDraw();
+}
+const zoomCentre = f => zoomAt(view.k * f, stage.clientWidth / 2, stage.clientHeight / 2);
+function fit() {
+  const pad = 32, W = stage.clientWidth, H = stage.clientHeight;
+  const xs = [0, model.width], ys = [0, model.height];
+  for (const s of model.shapes) { const b = D.bounds(s); xs.push(b.x, b.x + b.w); ys.push(b.y, b.y + b.h); }
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const k = Math.max(0.2, Math.min(2, Math.min((W - pad * 2) / (x1 - x0), (H - pad * 2) / (y1 - y0))));
+  view = { k, x: (W - (x1 - x0) * k) / 2 - x0 * k, y: (H - (y1 - y0) * k) / 2 - y0 * k };
+  scheduleDraw();
+}
+
+// ---------- inline text editing ----------
+const inline = $("inline");
+let inlineEdit = null;
+function startInline(kind, id) {
+  const k = view.k;
+  let text, x, y, w, align = "left", size = 16;
+  if (kind === "edge") {
+    const e = edgeById(id), g = geo[id];
+    if (!e || !g) return;
+    text = e.label ? e.label.text : "";
+    x = g.mid[0] + (e.label ? e.label.dx : 6); y = g.mid[1] + (e.label ? e.label.dy : -6) - 14; w = 170; size = 13;
+  } else {
+    const s = shapeById(id);
+    if (!s) return;
+    if (s.type === "node") {
+      text = s.label.join("\n");
+      if (s.labelPos === "right") { x = s.x + s.s / 2 + 6; y = s.y - 12; w = 180; }
+      else { x = s.x - 90; y = s.y + s.s / 2 + 4; w = 180; align = "center"; }
+    } else if (s.type === "zone") { text = s.title; x = s.x + 10; y = s.y + 6; w = Math.max(140, s.w - 20); size = 15; }
+    else { text = s.text; w = 160; x = s.align === "middle" ? s.x - 80 : s.align === "end" ? s.x - 160 : s.x; y = s.y - 17; align = s.align === "middle" ? "center" : s.align === "end" ? "right" : "left"; size = 15; }
+  }
+  sel = new Set([id]);
+  renderProps();
+  scheduleDraw();
+  inlineEdit = { kind, id, before: text };
+  Object.assign(inline.style, { left: `${view.x + x * k}px`, top: `${view.y + y * k}px`, width: `${w * k}px`, fontSize: `${size * k}px`, textAlign: align });
+  inline.value = text;
+  inline.rows = Math.max(1, text.split("\n").length);
+  inline.hidden = false;
+  inline.focus();
+  inline.select();
+}
+function commitInline(cancel = false) {
+  if (!inlineEdit) return;
+  const { kind, id, before } = inlineEdit;
+  inlineEdit = null;
+  inline.hidden = true;
+  const text = inline.value.replace(/\s+$/, "");
+  if (cancel || text === before) return;
+  checkpoint();
+  if (kind === "edge") setEdgeLabel(edgeById(id), text);
+  else {
+    const s = shapeById(id);
+    if (s.type === "node") s.label = text.split("\n").filter(l => l.trim()).length ? text.split("\n") : [""];
+    else if (s.type === "zone") s.title = text;
+    else s.text = text;
+  }
+  changed();
+}
+inline.addEventListener("keydown", ev => {
+  if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); commitInline(); }
+  else if (ev.key === "Escape") { ev.preventDefault(); commitInline(true); }
+  ev.stopPropagation();
+});
+inline.addEventListener("input", () => { inline.rows = Math.max(1, inline.value.split("\n").length); });
+inline.addEventListener("blur", () => commitInline());
+function setEdgeLabel(e, text) {
+  if (!text.trim()) delete e.label;
+  else e.label = { text, dx: e.label ? e.label.dx : 6, dy: e.label ? e.label.dy : -6 };
+}
+
+// ---------- commands ----------
+function deleteSelection() {
+  if (!sel.size) return;
+  checkpoint();
+  const gone = new Set(selShapes().map(s => s.id));
+  model.shapes = model.shapes.filter(s => !gone.has(s.id));
+  // Connectors lose their shape: delete them too, as they'd otherwise point at nothing.
+  model.edges = model.edges.filter(e => !sel.has(e.id) && !gone.has(e.from && e.from.id) && !gone.has(e.to && e.to.id));
+  sel.clear();
+  changed();
+}
+function copySelection() {
+  if (!sel.size) return false;
+  const shapes = selShapes();
+  const ids = new Set(shapes.map(s => s.id));
+  const inSet = end => !end || !end.id || ids.has(end.id);
+  const edges = model.edges.filter(e => sel.has(e.id) || (e.from && ids.has(e.from.id) && e.to && ids.has(e.to.id)))
+    .filter(e => sel.has(e.id) || (inSet(e.from) && inSet(e.to)));
+  clipboard = clone({ shapes, edges });
+  return true;
+}
+function paste(offset = 20) {
+  if (!clipboard) return;
+  checkpoint();
+  const map = {};
+  const shapes = clone(clipboard.shapes).map(s => {
+    const nid = newId(s.type === "zone" ? "zone" : s.type === "text" ? "text" : `${s.id.replace(/\d+$/, "")}_`);
+    map[s.id] = nid;
+    model.shapes.push({ ...s, id: nid, x: s.x + offset, y: s.y + offset });
+    return nid;
+  });
+  const edges = clone(clipboard.edges).map(e => {
+    e.id = newId("e");
+    for (const w of ["from", "to"]) {
+      if (e[w] && e[w].id && map[e[w].id]) e[w].id = map[e[w].id];
+      else if (e[w] && e[w].x != null) e[w] = { x: e[w].x + offset, y: e[w].y + offset };
+    }
+    const bothMoved = [e.from, e.to].every(end => !end || end.x != null || Object.values(map).includes(end.id));
+    if (bothMoved) e.points = (e.points || []).map(([x, y]) => [x + offset, y + offset]);
+    if (e.match) e.match = e.match.map(id => map[id] || id);
+    model.edges.push(e);
+    return e.id;
+  });
+  sel = new Set([...shapes, ...edges]);
+  // Repeated pastes cascade from the latest copy instead of stacking on one spot.
+  clipboard = clone({ shapes: shapes.map(shapeById), edges: edges.map(edgeById) });
+  changed();
+}
+function duplicate() { if (copySelection()) paste(); }
+function reorder(toFront) {
+  if (!sel.size) return;
+  checkpoint();
+  const move = arr => { const a = arr.filter(x => sel.has(x.id)), b = arr.filter(x => !sel.has(x.id)); return toFront ? [...b, ...a] : [...a, ...b]; };
+  model.shapes = move(model.shapes);
+  model.edges = move(model.edges);
+  changed();
+}
+function nudge(dx, dy) {
+  if (!selShapes().length && !selEdges().length) return;
+  const now = Date.now();
+  if (now - lastNudge > 600) checkpoint();
+  lastNudge = now;
+  const ids = movingSet();
+  applyMove(snapshotMove(ids), dx, dy);
+  // Bends of selected connectors move too.
+  for (const e of selEdges()) if (!(endMoves(e, e.from, ids) && endMoves(e, e.to, ids))) e.points = (e.points || []).map(([x, y]) => [x + dx, y + dy]);
+  changed();
+}
+function align(how) {
+  const shapes = selShapes();
+  if (shapes.length < 2) return;
+  checkpoint();
+  const bs = shapes.map(D.bounds);
+  const x0 = Math.min(...bs.map(b => b.x)), x1 = Math.max(...bs.map(b => b.x + b.w));
+  const y0 = Math.min(...bs.map(b => b.y)), y1 = Math.max(...bs.map(b => b.y + b.h));
+  shapes.forEach((s, i) => {
+    const b = bs[i];
+    const dx = how === "left" ? x0 - b.x : how === "right" ? x1 - (b.x + b.w) : how === "centre" ? (x0 + x1) / 2 - (b.x + b.w / 2) : 0;
+    const dy = how === "top" ? y0 - b.y : how === "bottom" ? y1 - (b.y + b.h) : how === "middle" ? (y0 + y1) / 2 - (b.y + b.h / 2) : 0;
+    s.x = round(s.x + dx); s.y = round(s.y + dy);
+  });
+  changed();
+}
+function distribute(axis) {
+  const shapes = selShapes();
+  if (shapes.length < 3) return;
+  checkpoint();
+  const c = s => { const b = D.bounds(s); return axis === "x" ? b.x + b.w / 2 : b.y + b.h / 2; };
+  const sorted = [...shapes].sort((a, b) => c(a) - c(b));
+  const first = c(sorted[0]), step = (c(sorted[sorted.length - 1]) - first) / (sorted.length - 1);
+  sorted.forEach((s, i) => { const d = round(first + step * i - c(s)); if (axis === "x") s.x += d; else s.y += d; });
+  changed();
+}
+function addShape(kind, at) {
+  checkpoint();
+  const [x, y] = at || [(stage.clientWidth / 2 - view.x) / view.k, (stage.clientHeight / 2 - view.y) / view.k];
+  let s;
+  if (kind === "zone") s = { id: newId("zone"), type: "zone", x: snapV(x - 120), y: snapV(y - 80), w: 240, h: 160, title: "New zone" };
+  else if (kind === "text") s = { id: newId("text"), type: "text", x: snapV(x), y: snapV(y), text: "Text", color: "", align: "middle", style: "" };
+  else s = { id: newId("node"), type: "node", x: snapV(x), y: snapV(y), s: 44, icon: kind.split(":")[1], fill: "",
+    label: ["New component"], labelPos: "below", name: "New component", kind: "", file: "", what: "" };
+  model.shapes.push(s);
+  sel = new Set([s.id]);
+  changed();
+  return s;
+}
+
+// ---------- properties panel ----------
+const props = $("props");
+const fld = (label, key, value, type = "text", extra = "") =>
+  `<label class="f"><span>${label}</span><input data-k="${key}" type="${type}" value="${esc(value ?? "")}" ${extra}></label>`;
+const area = (label, key, value, rows = 3) =>
+  `<label class="f"><span>${label}</span><textarea data-k="${key}" rows="${rows}">${esc(value ?? "")}</textarea></label>`;
+const pick = (label, key, value, options) =>
+  `<label class="f"><span>${label}</span><select data-k="${key}">${options.map(([v, t]) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+const btn = (act, text, title = "") => `<button class="btn" data-act="${act}"${title ? ` title="${esc(title)}"` : ""}>${text}</button>`;
+const iconSvg = name => `<svg viewBox="0 0 24 24">${D.ICON[name].replaceAll(' class="body"', "")}</svg>`;
+const FILL_OPTS = [["", "None"], ["--bronze", "Bronze"], ["--silver", "Silver"], ["--gold", "Gold"]];
+const COLOR_OPTS = [["", "Ink"], ["--soft", "Muted"], ["--bronze", "Bronze"], ["--silver", "Silver"], ["--gold", "Gold"], ["--warn", "Warning"], ["--hot", "Highlight"]];
+const endText = end => !end ? "—" : end.id ? `${end.id} · ${end.side ? `${{ n: "top", s: "bottom", e: "right", w: "left" }[end.side]}${(end.t ?? 0.5) !== 0.5 ? ` at ${Math.round(end.t * 100)}%` : ""}` : "floating"}` : `free point ${end.x}, ${end.y}`;
+
+function renderProps() {
+  const items = [...sel].map(id => shapeById(id) || edgeById(id)).filter(Boolean);
+  let h = "";
+  if (!items.length) h = docPanel();
+  else if (items.length > 1) {
+    const n = items.filter(i => i.type === "zone" || i.type === "node" || i.type === "text").length;
+    h = `<h3>${items.length} selected</h3><p class="kind">${n} shape${n === 1 ? "" : "s"}, ${items.length - n} connector${items.length - n === 1 ? "" : "s"}</p>`;
+    if (n >= 2) h += `<h2>Align</h2><div class="acts">${btn("align:left", "Left")}${btn("align:centre", "Centre")}${btn("align:right", "Right")}${btn("align:top", "Top")}${btn("align:middle", "Middle")}${btn("align:bottom", "Bottom")}</div>`;
+    if (n >= 3) h += `<h2>Distribute</h2><div class="acts">${btn("dist:x", "Horizontally")}${btn("dist:y", "Vertically")}</div>`;
+    h += `<div class="acts">${btn("dup", "Duplicate")}${btn("del", "Delete")}</div>`;
+  } else {
+    const o = items[0];
+    h = o.from !== undefined ? edgePanel(o) : shapePanel(o);
+  }
+  props.innerHTML = h;
+}
+function shapePanel(s) {
+  let h = `<h3>${esc(s.type === "node" ? s.name || s.id : s.type === "zone" ? s.title : s.text)}</h3><p class="kind">${{ node: "Component", zone: "Zone", text: "Text" }[s.type]}</p>`;
+  h += fld("ID", "id", s.id, "text", 'spellcheck="false"') + `<p class="err" id="id-err" hidden></p>`;
+  if (s.type === "node") {
+    h += area("Label (one line per row)", "label", s.label.join("\n"), 2);
+    h += pick("Label position", "labelPos", s.labelPos || "below", [["below", "Below"], ["right", "Right"]]);
+    h += `<h2>Icon</h2><div class="icons">${Object.keys(D.ICON).map(n => `<button data-act="icon:${n}" title="${n}" aria-pressed="${n === s.icon}">${iconSvg(n)}</button>`).join("")}</div>`;
+    h += pick("Medallion colour", "fill", s.fill || "", FILL_OPTS);
+    h += `<div class="row">${fld("Centre x", "x", s.x, "number")}${fld("Centre y", "y", s.y, "number")}</div>${fld("Size", "s", s.s, "number", 'min="24" step="2"')}`;
+    h += `<h2>Details panel</h2>${fld("Name", "name", s.name)}${fld("Kind", "kind", s.kind)}${fld("Defined in", "file", s.file, "text", 'spellcheck="false"')}${area("What it does", "what", s.what, 5)}`;
+    h += `<p class="note">The pillar practices on architecture.html refer to components by ID.</p>`;
+  } else if (s.type === "zone") {
+    h += fld("Title", "title", s.title);
+    h += `<div class="row">${fld("X", "x", s.x, "number")}${fld("Y", "y", s.y, "number")}${fld("Width", "w", s.w, "number")}${fld("Height", "h", s.h, "number")}</div>`;
+    h += `<p class="note">Moving a zone moves everything inside it. Alt-drag on a zone to box-select inside it.</p>`;
+  } else {
+    h += fld("Text", "text", s.text);
+    h += `<div class="row">${pick("Colour", "color", s.color || "", COLOR_OPTS)}${pick("Align", "align", s.align || "start", [["start", "Left"], ["middle", "Centre"], ["end", "Right"]])}</div>`;
+    h += pick("Style", "style", s.style || "", [["", "Normal"], ["colhead", "Column heading"]]);
+    h += `<div class="row">${fld("X", "x", s.x, "number")}${fld("Y (baseline)", "y", s.y, "number")}</div>`;
+  }
+  h += `<div class="acts">${btn("dup", "Duplicate")}${btn("front", "Front")}${btn("back", "Back")}${btn("del", "Delete")}</div>`;
+  return h;
+}
+function edgePanel(e) {
+  const def = D.edgeMatch(model, { ...e, match: null }).join(", ");
+  let h = `<h3>Connector</h3><p class="kind">${esc(endText(e.from))} → ${esc(endText(e.to))}</p>`;
+  h += fld("ID", "id", e.id, "text", 'spellcheck="false"') + `<p class="err" id="id-err" hidden></p>`;
+  h += pick("Type", "type", e.type, D.EDGE_TYPES.map(t => [t, D.EDGE_TYPE_NAMES[t]]));
+  h += pick("Route", "route", e.route || "curved", D.ROUTES.map(r => [r, r[0].toUpperCase() + r.slice(1)]));
+  h += area("Label", "elabel", e.label ? e.label.text : "", 2);
+  h += fld("Lights up with (component IDs)", "match", (e.match || []).join(", "), "text", `placeholder="${esc(def || "its components")}" spellcheck="false"`);
+  h += `<p class="note">On the page, a connector lights up when a pillar includes all of these. Leave empty to use its two ends.</p>`;
+  h += `<div class="acts">${btn("reverse", "Reverse")}${btn("clearwp", "Clear bends", "Remove all waypoints")}${btn("float", "Float ends", "Let both ends pick the nearest side")}</div>`;
+  h += `<div class="acts">${btn("dup", "Duplicate")}${btn("front", "Front")}${btn("back", "Back")}${btn("del", "Delete")}</div>`;
+  h += `<p class="note">Drag the round ends to reconnect, the faint dots to add a bend, square bends to move them; double-click a bend to remove it.</p>`;
+  return h;
+}
+function docPanel() {
+  const ids = model.shapes.map(s => s.id).concat(model.edges.map(e => e.id));
+  const dupes = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+  const ids2 = new Set(model.shapes.map(s => s.id));
+  const broken = model.edges.filter(e => [e.from, e.to].some(end => end && end.id && !ids2.has(end.id)));
+  const outside = model.shapes.filter(s => { const b = D.bounds(s); return b.x < 0 || b.y < 0 || b.x + b.w > model.width || b.y + b.h > model.height; });
+  const issues = [
+    ...dupes.map(id => `Duplicate ID <code>${esc(id)}</code>`),
+    ...broken.map(e => `Connector <code>${esc(e.id)}</code> points at a missing shape`),
+    ...outside.map(s => `<code>${esc(s.id)}</code> is outside the page and will be cut off`),
+  ];
+  const n = t => model.shapes.filter(s => s.type === t).length;
+  return `<h3>Diagram</h3><p class="kind">${n("node")} components, ${n("zone")} zones, ${n("text")} texts, ${model.edges.length} connectors</p>
+    <div class="row">${fld("Page width", "doc:width", model.width, "number")}${fld("Page height", "doc:height", model.height, "number")}</div>
+    ${fld("Grid size", "doc:grid", model.grid || 10, "number", 'min="2" max="50"')}
+    <div class="acts">${btn("fitpage", "Fit page to content", "Resize the page to the shapes, with a 10px margin")}</div>
+    ${issues.length ? `<h2>Check</h2><ul>${issues.map(i => `<li>${i}</li>`).join("")}</ul>` : ""}
+    <h2>Shortcuts</h2><div class="keys">
+      <kbd>Drag</kbd><span>Move; snaps to grid and other shapes</span>
+      <kbd>Alt + drag</kbd><span>Move without snapping</span>
+      <kbd>Shift + click</kbd><span>Add to selection</span>
+      <kbd>Drag empty space</kbd><span>Box select</span>
+      <kbd>Space + drag</kbd><span>Pan (or scroll, or right-drag)</span>
+      <kbd>⌘ + scroll</kbd><span>Zoom</span>
+      <kbd>Double-click</kbd><span>Edit text</span>
+      <kbd>Arrows</kbd><span>Nudge 1px; Shift for a grid step</span>
+      <kbd>⌘C ⌘X ⌘V ⌘D</kbd><span>Copy, cut, paste, duplicate</span>
+      <kbd>⌘Z ⇧⌘Z</kbd><span>Undo, redo</span>
+      <kbd>Delete</kbd><span>Delete the selection</span>
+      <kbd>⌘S</kbd><span>Save</span>
+    </div>`;
+}
+
+let fieldSession = null;
+props.addEventListener("focusin", () => { fieldSession = null; });
+props.addEventListener("input", ev => {
+  const k = ev.target.dataset.k;
+  if (!k || k === "id") return;
+  if (fieldSession !== ev.target) { checkpoint(); fieldSession = ev.target; }
+  applyField(k, ev.target.value);
+  changed(false);
+});
+props.addEventListener("change", ev => {
+  const k = ev.target.dataset.k;
+  if (k === "id") return renameSelected(ev.target);
+  if (k === "labelPos" || k === "doc:grid") renderProps();
+});
+function applyField(k, v) {
+  if (k.startsWith("doc:")) {
+    const n = parseFloat(v);
+    if (Number.isFinite(n) && n > 0) model[k.slice(4)] = k === "doc:grid" ? Math.max(2, Math.min(50, Math.round(n))) : Math.round(n);
+    return;
+  }
+  const o = shapeById([...sel][0]) || edgeById([...sel][0]);
+  if (!o) return;
+  if (["x", "y", "w", "h", "s"].includes(k)) { const n = parseFloat(v); if (Number.isFinite(n)) o[k] = k === "s" ? Math.max(16, n) : k === "w" || k === "h" ? Math.max(20, n) : n; }
+  else if (k === "label") o.label = v.split("\n");
+  else if (k === "elabel") setEdgeLabel(o, v);
+  else if (k === "match") { const ids = v.split(",").map(x => x.trim()).filter(Boolean); if (ids.length) o.match = ids; else delete o.match; }
+  else o[k] = v;
+}
+function renameSelected(input) {
+  const old = [...sel][0], nw = input.value.trim(), err = $("id-err");
+  const bad = !ID_RE.test(nw) ? "Use letters, digits and underscores, starting with a letter."
+    : nw !== old && allIds().has(nw) ? "Another shape or connector already uses this ID." : "";
+  input.setAttribute("aria-invalid", String(!!bad));
+  err.hidden = !bad;
+  err.textContent = bad;
+  if (bad || nw === old) return;
+  checkpoint();
+  const s = shapeById(old);
+  if (s) {
+    s.id = nw;
+    for (const e of model.edges) {
+      for (const w of ["from", "to"]) if (e[w] && e[w].id === old) e[w].id = nw;
+      if (e.match) e.match = e.match.map(id => id === old ? nw : id);
+    }
+  } else edgeById(old).id = nw;
+  sel = new Set([nw]);
+  changed();
+}
+props.addEventListener("click", ev => {
+  const b = ev.target.closest("[data-act]");
+  if (!b) return;
+  const [act, arg] = b.dataset.act.split(":");
+  const one = shapeById([...sel][0]) || edgeById([...sel][0]);
+  switch (act) {
+    case "icon": checkpoint(); one.icon = arg; changed(); break;
+    case "align": align(arg); break;
+    case "dist": distribute(arg); break;
+    case "dup": duplicate(); break;
+    case "del": deleteSelection(); break;
+    case "front": reorder(true); break;
+    case "back": reorder(false); break;
+    case "reverse": checkpoint(); [one.from, one.to] = [one.to, one.from]; one.points = (one.points || []).reverse(); changed(); break;
+    case "clearwp": checkpoint(); one.points = []; changed(); break;
+    case "float": checkpoint(); for (const w of ["from", "to"]) if (one[w] && one[w].id) one[w] = { id: one[w].id }; changed(); break;
+    case "fitpage": {
+      checkpoint();
+      let x1 = 0, y1 = 0;
+      for (const s of model.shapes) { const bb = D.bounds(s); x1 = Math.max(x1, bb.x + bb.w); y1 = Math.max(y1, s.type === "node" ? D.sides(s).s[0][1] : bb.y + bb.h); }
+      model.width = Math.ceil(x1 + 10); model.height = Math.ceil(y1 + 10);
+      changed();
+      break;
+    }
+  }
+});
+
+// ---------- palette ----------
+$("pal-icons").innerHTML = Object.keys(D.ICON).map(n => `<div class="pal-item" draggable="true" data-add="node:${n}" title="Component with the ${n} icon">${iconSvg(n)}${n}</div>`).join("");
+$("new-type").innerHTML = D.EDGE_TYPES.map(t => `<option value="${t}">${D.EDGE_TYPE_NAMES[t]}</option>`).join("");
+$("new-route").innerHTML = D.ROUTES.map(r => `<option value="${r}">${r[0].toUpperCase() + r.slice(1)}</option>`).join("");
+document.querySelector(".palette").addEventListener("click", ev => { const it = ev.target.closest("[data-add]"); if (it) addShape(it.dataset.add); });
+document.querySelector(".palette").addEventListener("dragstart", ev => {
+  const it = ev.target.closest("[data-add]");
+  if (it) { ev.dataTransfer.setData("text/x-diagram-shape", it.dataset.add); ev.dataTransfer.effectAllowed = "copy"; }
+});
+stage.addEventListener("dragover", ev => { if (ev.dataTransfer.types.includes("text/x-diagram-shape")) { ev.preventDefault(); ev.dataTransfer.dropEffect = "copy"; } });
+stage.addEventListener("drop", ev => {
+  const kind = ev.dataTransfer.getData("text/x-diagram-shape");
+  if (!kind) return;
+  ev.preventDefault();
+  addShape(kind, toWorld(ev));
+});
+
+// ---------- files ----------
+const serialize = () => HEADER + "window.ARCHITECTURE_DIAGRAM = " + JSON.stringify(model, null, 1) + ";\n";
+function parseDiagram(text) {
+  const m = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  if (!Array.isArray(m.shapes) || !Array.isArray(m.edges)) throw new Error("This file has no shapes and edges.");
+  m.width = m.width || 1000; m.height = m.height || 640; m.grid = m.grid || 10;
+  return m;
+}
+function load(m, name) {
+  checkpoint();
+  model = m;
+  sel.clear();
+  // Stays unsaved until written to docs/assets, so Open then Save recovers a copy saved elsewhere.
+  changed();
+  fit();
+  setStatus(`Opened ${name}. Save to publish it`);
+}
+async function openFile() {
+  try {
+    if (window.showOpenFilePicker) {
+      const [h] = await window.showOpenFilePicker({ types: [{ description: "Diagram", accept: { "text/javascript": [".js"], "application/json": [".json"] } }] });
+      load(parseDiagram(await (await h.getFile()).text()), h.name);
+    } else {
+      const input = Object.assign(document.createElement("input"), { type: "file", accept: ".js,.json" });
+      input.onchange = async () => { const f = input.files[0]; if (f) { try { load(parseDiagram(await f.text()), f.name); } catch (e) { setStatus(`Couldn't open: ${e.message}`, true); } } };
+      input.click();
+    }
+  } catch (e) { if (e.name !== "AbortError") setStatus(`Couldn't open: ${e.message}`, true); }
+}
+// Saving always targets docs/assets/architecture-diagram.js. The editor asks once for the repo's docs folder,
+// checks it really is that folder, and remembers it (IndexedDB) so later sessions can't save somewhere else by accident.
+let docsDir = null;
+function handleStore(mode, op) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("architecture-editor", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("handles");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      try {
+        const tx = open.result.transaction("handles", mode), req = op(tx.objectStore("handles"));
+        tx.oncomplete = () => resolve(req.result);
+        tx.onerror = () => reject(tx.error);
+      } catch (e) { reject(e); }
+    };
+  });
+}
+async function diagramFileIn(dir) {
+  const has = async (d, name) => { try { await d.getFileHandle(name); return true; } catch { return false; } };
+  if (await has(dir, "architecture-editor.html")) {
+    const assets = await dir.getDirectoryHandle("assets").catch(() => null);
+    if (assets && await has(assets, FILE_NAME)) return assets.getFileHandle(FILE_NAME);
+  }
+  return null;
+}
+async function saveTarget(choose) {
+  if (!choose && !docsDir) docsDir = await handleStore("readonly", st => st.get("docs")).catch(() => null) || null;
+  if (!choose && docsDir && await docsDir.requestPermission({ mode: "readwrite" }) !== "granted") docsDir = null;
+  if (choose || !docsDir) {
+    setStatus("Choose the repo's docs folder");
+    const dir = await window.showDirectoryPicker({ id: "architecture-docs", mode: "readwrite" });
+    if (!await diagramFileIn(dir)) throw new Error(`"${dir.name}" isn't the repo's docs folder (no architecture-editor.html and assets/${FILE_NAME})`);
+    docsDir = dir;
+    await handleStore("readwrite", st => st.put(dir, "docs")).catch(() => {});
+  }
+  const file = await diagramFileIn(docsDir);
+  if (!file) { docsDir = null; throw new Error(`assets/${FILE_NAME} is missing from the docs folder`); }
+  return file;
+}
+const savedLabel = () => docsDir ? `${docsDir.name}/assets/${FILE_NAME}` : `assets/${FILE_NAME}`;
+async function save(chooseFolder = false) {
+  const text = serialize();
+  try {
+    if (window.showDirectoryPicker) {
+      const file = await saveTarget(chooseFolder);
+      const w = await file.createWritable();
+      await w.write(text);
+      await w.close();
+      savedJSON = JSON.stringify(model);
+      clearDraft();
+      setStatus(`Saved to ${savedLabel()}`);
+      // Open architecture.html tabs reload to show the new version.
+      if ("BroadcastChannel" in window) new BroadcastChannel("architecture-diagram").postMessage("saved");
+    } else {
+      const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type: "text/javascript" })), download: FILE_NAME });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      setStatus(`Downloaded. Replace docs/assets/${FILE_NAME} with it to publish`);
+    }
+  } catch (e) {
+    if (e.name === "AbortError") markDirty();
+    else setStatus(`Not saved: ${e.message}`, true);
+  }
+}
+
+// Unsaved work survives a reload as a draft in this browser.
+let draftTimer = null;
+function saveDraft() {
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    try {
+      const json = JSON.stringify(model);
+      if (json === savedJSON) localStorage.removeItem(DRAFT_KEY);
+      else localStorage.setItem(DRAFT_KEY, JSON.stringify({ at: Date.now(), json }));
+    } catch {}
+  }, 400);
+}
+function clearDraft() { try { localStorage.removeItem(DRAFT_KEY); } catch {} }
+function offerDraft() {
+  let draft = null;
+  try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || "null"); } catch {}
+  if (!draft || draft.json === savedJSON) return;
+  const banner = $("banner");
+  banner.innerHTML = `<span>You have unsaved changes from ${esc(new Date(draft.at).toLocaleString())}.</span>
+    <button class="btn primary" data-b="restore">Restore them</button><button class="btn" data-b="discard">Discard</button>`;
+  banner.hidden = false;
+  banner.onclick = ev => {
+    const b = ev.target.closest("[data-b]");
+    if (!b) return;
+    if (b.dataset.b === "restore") { checkpoint(); model = JSON.parse(draft.json); sel.clear(); changed(); fit(); }
+    else clearDraft();
+    banner.hidden = true;
+    requestAnimationFrame(fit);
+  };
+}
+
+function setStatus(text, error = false) {
+  const st = $("status");
+  st.textContent = text;
+  st.classList.toggle("dirty", error);
+  clearTimeout(setStatus.t);
+  setStatus.t = setTimeout(markDirty, 4000);
+}
+function markDirty() {
+  const st = $("status"), dirty = JSON.stringify(model) !== savedJSON;
+  st.textContent = dirty ? "Unsaved changes" : docsDir ? `Saved to ${savedLabel()}` : "No changes";
+  st.classList.toggle("dirty", dirty);
+}
+function changed(panel = true) {
+  scheduleDraw();
+  if (panel) renderProps();
+  markDirty();
+  saveDraft();
+}
+window.addEventListener("beforeunload", ev => { if (JSON.stringify(model) !== savedJSON) ev.preventDefault(); });
+
+// ---------- toolbar and keyboard ----------
+const on = (id, f) => $(id).addEventListener("click", f);
+on("b-open", openFile); on("b-save", () => save()); on("b-saveas", () => save(true));
+on("b-undo", undo); on("b-redo", redo);
+on("b-dup", duplicate); on("b-del", deleteSelection);
+on("b-front", () => reorder(true)); on("b-back", () => reorder(false));
+on("b-zin", () => zoomCentre(1.2)); on("b-zout", () => zoomCentre(1 / 1.2)); on("b-fit", fit);
+$("o-grid").addEventListener("change", ev => { opts.grid = ev.target.checked; scheduleDraw(); });
+$("o-snap").addEventListener("change", ev => { opts.snap = ev.target.checked; });
+
+document.addEventListener("keydown", ev => {
+  const mod = ev.metaKey || ev.ctrlKey, key = ev.key.toLowerCase();
+  if (mod && key === "s") { ev.preventDefault(); return save(ev.shiftKey); }
+  const typing = ev.target.closest("input, textarea, select");
+  if (typing) return;
+  if (mod && key === "o") { ev.preventDefault(); return openFile(); }
+  if (mod && key === "z") { ev.preventDefault(); return ev.shiftKey ? redo() : undo(); }
+  if (mod && key === "y") { ev.preventDefault(); return redo(); }
+  if (mod && key === "a") { ev.preventDefault(); sel = new Set(allIds()); renderProps(); return scheduleDraw(); }
+  if (mod && key === "c") { copySelection(); return; }
+  if (mod && key === "x") { if (copySelection()) deleteSelection(); return; }
+  if (mod && key === "v") { ev.preventDefault(); return paste(); }
+  if (mod && key === "d") { ev.preventDefault(); return duplicate(); }
+  if (mod && (key === "=" || key === "+")) { ev.preventDefault(); return zoomCentre(1.2); }
+  if (mod && key === "-") { ev.preventDefault(); return zoomCentre(1 / 1.2); }
+  if (mod && key === "0") { ev.preventDefault(); return fit(); }
+  if (mod && ev.shiftKey && (ev.key === "]" || ev.key === "}")) { ev.preventDefault(); return reorder(true); }
+  if (mod && ev.shiftKey && (ev.key === "[" || ev.key === "{")) { ev.preventDefault(); return reorder(false); }
+  if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); return deleteSelection(); }
+  if (ev.key === "Escape") {
+    if (drag && drag.started) { drag = null; guides = []; target = null; restore(undoStack.pop()); return; }
+    sel.clear(); renderProps(); return scheduleDraw();
+  }
+  if (ev.key === "Enter" && sel.size === 1) { ev.preventDefault(); const id = [...sel][0]; return startInline(edgeById(id) ? "edge" : "shape", id); }
+  const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  if (arrows[ev.key] && sel.size) {
+    ev.preventDefault();
+    const step = ev.shiftKey ? grid() : 1;
+    return nudge(arrows[ev.key][0] * step, arrows[ev.key][1] * step);
+  }
+  if (ev.key === " " && !spaceDown) { spaceDown = true; svg.classList.add("space"); ev.preventDefault(); }
+});
+document.addEventListener("keyup", ev => { if (ev.key === " ") { spaceDown = false; svg.classList.remove("space"); } });
+window.addEventListener("blur", () => { spaceDown = false; svg.classList.remove("space"); });
+new ResizeObserver(() => scheduleDraw()).observe(stage);
+
+// ---------- start ----------
+renderProps();
+markDirty();
+offerDraft();
+requestAnimationFrame(fit);
+}
+loadDiagramData(startEditor);
+</script>
+</body>
+</html>
