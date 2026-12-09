@@ -1,4 +1,4 @@
-# Genie space over the gold star schema (design doc section 10). Answers run as the asking user,
+# Genie space over the gold star schema (docs/design.md section 10). Answers run as the asking user,
 # so gold row filters and the cost mask apply. Column comments in the gold SQL describe each field.
 # The API requires list items sorted by id. The API also checks that the tables exist, so on a new
 # catalog this resource fails until the first pipeline run has built gold; deploy again after it.

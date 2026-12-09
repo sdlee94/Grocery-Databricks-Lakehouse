@@ -29,7 +29,14 @@ CREATE OR REFRESH MATERIALIZED VIEW ${catalog}.gold.fct_inventory_daily (
   unit_cost DECIMAL(10, 2) COMMENT 'Supplier cost per unit on that day; visible to finance only' MASK ${catalog}.governance.cost_mask,
   unit_price DECIMAL(10, 2) COMMENT 'Shelf price per unit on that day',
   -- Warn only: negative on-hand means receipts not yet landed or unrecorded sales, for review.
-  CONSTRAINT on_hand_not_negative EXPECT (on_hand >= 0)
+  CONSTRAINT on_hand_not_negative EXPECT (on_hand >= 0),
+  -- Warn only. The generator has no theft, so every count should match the recorded movements:
+  -- this end-to-end check covers sales, receipts, write-offs, dedup and shipment sequencing. Expected
+  -- violations: injected anomalies (unknown SKU, missing POS file) and recent days whose late files
+  -- or deliveries batch haven't landed yet.
+  CONSTRAINT count_reconciles EXPECT (count_variance IS NULL OR count_variance = 0),
+  CONSTRAINT on_hand_equals_count_on_count_days EXPECT (counted_qty IS NULL OR on_hand = counted_qty),
+  CONSTRAINT in_transit_not_negative EXPECT (in_transit >= 0)
 )
 WITH ROW FILTER ${catalog}.governance.store_category_filter ON (store_id, category)
 COMMENT 'Inventory per store, SKU and day: on-hand, in-transit, movements, count variance and days of supply.'

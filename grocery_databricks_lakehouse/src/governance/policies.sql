@@ -1,4 +1,4 @@
--- Access policies for gold (design doc section 7). The apply_governance job runs this before the
+-- Access policies for gold (docs/design.md section 7). The apply_governance job runs this before the
 -- pipeline, because gold tables reference these functions in their ROW FILTER and MASK clauses.
 -- Analyst groups get no grants on the governance schema. Statements are split on semicolons, so
 -- none may appear inside a statement.

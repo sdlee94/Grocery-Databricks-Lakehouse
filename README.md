@@ -41,7 +41,25 @@ The `nightly` job runs at 05:00 Mountain. It lands the next day of files and rea
 | Daily inventory rows | 18.9M |
 | First pipeline build | 7 minutes |
 | Rows quarantined | 10 |
-| Fill rate | 96% |
+| Fill rate (units sold ÷ units customers tried to buy) | 96% |
+
+## Screenshots
+
+**Inventory health dashboard**
+
+![Inventory health dashboard](docs/images/inventory-health-dashboard.png)
+
+**Genie: a plain-English question, its generated SQL and the answer**
+
+![Genie answer](docs/images/genie-answer.png)
+
+**Governance: the same query as a store manager and as finance.** The row filter limits the store manager to store S001, and `unit_cost` is masked for everyone outside finance.
+
+![Row filter and cost mask](docs/images/row-filter-cost-mask.png)
+
+## Design
+
+[docs/design.md](docs/design.md) is the full design document: personas and requirements, source data and seeded anomalies, the data model and inventory logic, governance, data quality, orchestration, and a table of key decisions and trade-offs with what I'd change in production.
 
 ## Repository layout
 
@@ -54,8 +72,16 @@ grocery_databricks_lakehouse/      the bundle
   src/governance/                  policies.sql and the job that applies it
   src/dashboards/                  dashboard definitions (.lvdash.json)
   tests/                           pytest for the generator and governance SQL
-.github/workflows/bundle.yml       CI: test and validate on PRs, deploy to dev on merge
+.github/workflows/bundle.yml       CI: lint, test and validate on PRs, deploy to dev on merge
+docs/design.md                     design document
 ```
+
+## Testing
+
+- **Generator (pytest, in CI):** reproducibility, file-for-file equality between one long run and resumed nightly batches, every seeded anomaly appearing where expected, realism bounds such as fill rate, and the stock identity: day-0 count + receipts − sales − write-offs = counted stock.
+- **Governance (pytest, in CI):** `policies.sql` splits into the statements the job runs, with the catalog substituted.
+- **Pipeline (expectations, every run):** silver checks quarantine bad rows to `silver.rejects`. In gold, `count_reconciles` uses the fact that the simulation has no theft: every cycle count should match the recorded movements, so it checks sales, receipts, write-offs, deduplication and shipment ordering end to end. Expected violations are only the injected anomalies and days still waiting on late files. Pass rates show on the Data health dashboard.
+- **Not covered yet:** pipeline SQL isn't unit-tested on small hand-built inputs. Next would be a Databricks Connect test for edge cases real data rarely hits, such as a product category change between two counts or a renamed landing file.
 
 ## Running it yourself
 
@@ -112,3 +138,11 @@ In dev, merging to `main` deploys automatically through GitHub Actions. Dev sche
 
 - All data is synthetic, from a seeded day-by-day stock simulation. Each run saves the simulation's state in the landing volume (`_state/`) and the next run resumes from it, so a nightly batch takes seconds however long the history. Deleting `_state/` makes the next run replay from the start date once.
 - The deploying identity must be in `data_engineers`. The alerts table is built from the row-filtered fact, so a runner with partial visibility would build alerts from only its own rows.
+
+## How I built it
+
+I designed the system and made the architecture and modelling decisions, then built it with Claude Code as a coding assistant, reviewing every change. The commits it contributed to carry a `Co-Authored-By: Claude` trailer.
+
+## License
+
+[MIT](LICENSE)

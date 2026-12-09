@@ -1,4 +1,4 @@
-# SQL alert (design doc section 8): notifies the deploying user when any store's POS file is missing
+# SQL alert (docs/design.md section 8): notifies the deploying user when any store's POS file is missing
 # for the latest business date. Runs after the nightly refresh; paused in dev.
 
 resources:

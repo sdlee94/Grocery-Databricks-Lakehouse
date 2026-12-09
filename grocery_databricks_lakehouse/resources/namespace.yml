@@ -1,6 +1,6 @@
 # Unity Catalog namespace: one catalog per target, bronze/silver/gold schemas,
 # and the landing volume for raw source files.
-# Grant model (design doc section 7): data_engineers own everything; analyst
+# Grant model (docs/design.md section 7): data_engineers own everything; analyst
 # groups can only browse the catalog and read gold.
 
 resources:

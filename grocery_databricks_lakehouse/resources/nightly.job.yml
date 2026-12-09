@@ -1,4 +1,4 @@
-# Nightly run (design doc section 9): land the next day's source files and reapply governance, then
+# Nightly run (docs/design.md section 9): land the next day's source files and reapply governance, then
 # refresh the pipeline so gold is fresh by 06:00 Mountain. The missing-file alert checks at 06:30.
 #
 # Runs as the deploying user, who must be in data_engineers: fct_stock_alerts reads the row-filtered

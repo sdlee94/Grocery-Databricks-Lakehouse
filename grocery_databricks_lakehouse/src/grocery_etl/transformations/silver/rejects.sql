@@ -1,4 +1,4 @@
--- Rows that failed a silver check, kept for review instead of silently dropped (design doc section 8).
+-- Rows that failed a silver check, kept for review instead of silently dropped (docs/design.md section 8).
 -- Each source adds an append flow here next to its main flow. source_file traces a reject to its
 -- landing file, because Unity Catalog lineage stops at bronze.
 CREATE OR REFRESH STREAMING TABLE ${catalog}.silver.rejects (
